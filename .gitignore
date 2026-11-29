@@ -1,0 +1,9 @@
+node_modules/
+plugins-data/
+state.json
+http.token
+*.log
+*.bak
+.DS_Store
+Thumbs.db
+docs/preview-*.html

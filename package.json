@@ -1,0 +1,82 @@
+{
+  "name": "dsh-aoci",
+  "version": "0.2.2",
+  "type": "module",
+  "description": "AOCI for DeepSeek Harness: one hot switch per repository plus a cognition panel. Owns its stdio MCP clients, registers each project's aoci tools as mcp__<serverName>__*, and adds a full AOCI view, index-file editor, prompt generator, local FRAS validation, incremental refresh, workspace discovery, one-shot onboarding, drift keeper and compaction receipts.",
+  "license": "MIT",
+  "author": "YG",
+  "icon": "./icon.svg",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/L1daye/dsh-aoci.git"
+  },
+  "homepage": "https://github.com/L1daye/dsh-aoci#readme",
+  "bugs": {
+    "url": "https://github.com/L1daye/dsh-aoci/issues"
+  },
+  "engines": {
+    "dsh": ">=0.2.2-rc.1"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "aoci",
+    "cognition",
+    "mcp"
+  ],
+  "exports": {
+    ".": "./host/index.js",
+    "./client": "./client.js",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "host/index.js",
+    "host/mcp-client.js",
+    "host/http-util.js",
+    "host/env.js",
+    "host/aoci-cli.js",
+    "host/binary.js",
+    "host/toolkit.js",
+    "host/entry-validate.js",
+    "host/prompt.js",
+    "host/refresh.js",
+    "host/persist.js",
+    "host/discovery.js",
+    "host/keeper.js",
+    "host/cognition.js",
+    "host/assets.js",
+    "host/command.js",
+    "host/system-prompt.js",
+    "client.js",
+    "cordis.patch.yml",
+    "dsh.plugin.json",
+    "icon.svg",
+    "docs/",
+    "CHANGELOG.md",
+    "RELEASE.md",
+    "tests/stub.mjs",
+    "tests/full-suite.mjs",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "scripts": {
+    "test": "node tests/stub.mjs"
+  }
+}
+
+
