@@ -7,7 +7,6 @@ export function installSystemPrompt(ctx, projects, opts = {}) {
   if (!opts.enabled) return
   const lines = [
     'AOCI 认知纪律（由 dsh-aoci 插件注入）：',
-    ...((projects || []).map((p) => `- ${p.slug} (${p.root}): 开工先读 aoci_rules + 完整 aoci_overview；收尾按 aoci_maintain 纪律`) ),
     '1) 会话开始、接手任务或压缩后：先建立/恢复认知 —— 一次 aoci_rules + 一次完整 aoci_overview；',
     '2) 业务收尾顺序：格式化 → Lint/测试 → git diff → aoci_maintain（无参）→ 整批 aoci_update_entry → aoci check 证明归零；',
     '3) 提交前先用 aoci_validate 本地预校验 Entry（F≤160 / R≤360≤8项 / A≤400≤6项 / S 按重要度档）；',

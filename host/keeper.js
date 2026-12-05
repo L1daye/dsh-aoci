@@ -87,7 +87,7 @@ async function readIndexFact(root) {
 /**
  * Install the keeper on `ctx`.
  * @param {object} ctx - plugin context (needs `.on`).
- * @param {{enabled:boolean, binary:string|undefined, resolveTargets:()=>Array<{slug:string,root:string,name:string,primary?:boolean}>, refreshIntervalMs?:number, reminderCooldownMs?:number, minFindings?:number, timeoutMs?:number, extraArgs?:string[], receiptEnabled?:boolean}} opts
+ * @param {{enabled:boolean, binary:string|undefined, resolveTargets:(agent?:object)=>Array<{slug:string,root:string,name:string,primary?:boolean}>, refreshIntervalMs?:number, reminderCooldownMs?:number, minFindings?:number, timeoutMs?:number, extraArgs?:string[], receiptEnabled?:boolean}} opts
  */
 export function installKeeper(ctx, opts) {
   if (!ctx || typeof ctx.on !== 'function') return
@@ -122,7 +122,7 @@ export function installKeeper(ctx, opts) {
     const decision = await next()
     if (!decision || decision.kind !== 'enter') return decision
     let targets = []
-    try { targets = opts.resolveTargets() || [] } catch { targets = [] }
+    try { targets = opts.resolveTargets(payload && payload.agent) || [] } catch { targets = [] }
     if (targets.length === 0) return decision
     const turn = payload && (payload.turn ?? payload.position?.turn) !== undefined ? (payload.turn ?? payload.position?.turn) : null
 
@@ -190,7 +190,7 @@ export function installKeeper(ctx, opts) {
         const agent = agents.roots().find((a) => a && (a.session === session || (a.session && session && a.session.id === session.id)))
         if (!agent || typeof agent.inject !== 'function') return
         let targets = []
-        try { targets = opts.resolveTargets() || [] } catch { targets = [] }
+        try { targets = opts.resolveTargets(agent) || [] } catch { targets = [] }
         if (targets.length === 0) return
         void deliverReceipt(agent, targets)
       } catch { /* never break the session bus */ }

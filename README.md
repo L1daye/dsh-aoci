@@ -2,19 +2,20 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-**AOCI for DeepSeek Harness — one switch per repository, a cognition panel, and no restart.**
+**AOCI for DeepSeek Harness — one per-Session switch per repository, a cognition panel, and no restart.**
 
 Mounting several AOCI MCP servers the ordinary way means several always-on child processes and a large
 block of tool schemas in every session, whether or not the session touches those repositories. This
-plugin keeps the same tool names but makes the cost **opt-in per project**: switching a project off
-disposes its tool registrations and stops its `aoci mcp` process; switching it on starts the process
-and registers the tools again. Neither direction needs a Harness restart.
+plugin keeps the same tool names but makes the cost **opt-in per Session**: only the Sessions bound to
+a project see its tools. A new Session auto-binds the repository containing its cwd; switching a project
+off removes it from that Session, and its `aoci mcp` process stops when no live Session uses it. Neither
+direction needs a Harness restart.
 
 ![AOCI view](docs/screenshots/overview.png)
 
 ## Highlights
 
-- **Hot per-project switch** — one lamp and one switch per repository, in the composer or the full view.
+- **Per-Session project switch** — each Session binds only the repositories it needs; other Sessions keep their own tools and prompts clean.
 - **Cognition panel** — value card (entries / coverage / S coverage / budget), change ledger from
   `git log -p -- aoci.code.txt`, constraints, directory map, and an index-asset inventory.
 - **Index-file editor** — edit `aoci.txt` / `aoci.meta.txt` / `aoci.code.txt` with sha256 CAS,
@@ -58,8 +59,9 @@ pwsh -File .\install.ps1 -ProfileName desktop -ProjectsFile "$env:DSH_HOME\plugi
 ```
 
 `install.ps1` links this folder into the profile's `node_modules`, adds `dsh-aoci` to the profile
-`dependencies` and `dsh.profile.bundles`, removes legacy `mcp-aoci-*` patch rows, and seeds
-`state.json` once. Use `-DryRun` to preview, `-Uninstall` to remove.
+`dependencies` and `dsh.profile.bundles`, removes legacy `mcp-aoci-*` patch rows, and seeds a
+session-scoped `state.json` once when it is absent (no project is pre-bound). Use `-DryRun` to preview,
+`-Uninstall` to remove.
 
 ### Option B — manual
 
@@ -79,6 +81,74 @@ pwsh -File .\install.ps1 -ProfileName desktop -ProjectsFile "$env:DSH_HOME\plugi
            exe: 'C:/Users/you/Tools/aoci/aoci.exe'
    ```
 3. Restart the Harness once.
+
+## Quick Start
+
+> Complete the [Install](#install) section first. This path uses the `install.ps1` option and one local repository.
+
+1. Create `repos.json` (default `%USERPROFILE%\.dsh\plugins-data\aoci\repos.json`):
+
+```json
+{
+  "port": 9360,
+  "entryPort": 9361,
+  "repos": [
+    { "root": "C:/Users/you/projects/demo-app", "serverName": "aoci_demo", "primary": true }
+  ]
+}
+```
+
+2. Restart DeepSeek Harness once if you have not already done so, then open a Session whose cwd is inside `demo-app`. The Session auto-binds that repository.
+
+3. Ask the assistant in that Session to call `aoci_projects`. Expected result:
+
+```text
+AOCI projects
+  on   demo-app   9/9
+binary: ok 0.2.0-rc3
+keeper: on · readOnly: off
+panel: http://127.0.0.1:9361/
+```
+
+4. Open the **AOCI** view tab and edit `aoci.code.txt`; each save uses sha256 CAS and writes a timestamped backup under `.aoci/`.
+
+## Usage
+
+### Bind a project to the current Session
+
+Ask the assistant to call:
+
+```text
+aoci_toggle({ project: "aoci_demo", on: true })
+```
+
+The tool returns one row per project. A successful bind looks like:
+
+```text
+  on   demo-app   9/9
+```
+
+### Validate an Entry before submitting it
+
+```text
+aoci_validate({ entries: ["src/app.ts[EG7T]: F:Reads the app config | R:- | A:main | S:-"] })
+```
+
+Expected result:
+
+```text
+预校验通过：1 条 Entry 格式与长度均符合契约。
+```
+
+### Read per-Session state over HTTP
+
+```powershell
+$token = (Invoke-RestMethod 'http://127.0.0.1:9361/aoci/api/token').token
+Invoke-RestMethod -Headers @{ Authorization = "Bearer $token" } `
+  'http://127.0.0.1:9361/aoci/api/state?sessionId=<your-session-id>'
+```
+
+The response is JSON; the project bound to that Session has `"enabled": true`, while the same project in another Session can remain `false`.
 
 ## Configure projects
 
@@ -105,7 +175,8 @@ pwsh -File .\install.ps1 -ProfileName desktop -ProjectsFile "$env:DSH_HOME\plugi
 | `projectsFile` | `<DSH_HOME>/plugins-data/aoci/repos.json` | Project list |
 | `exe` | `aoci` | Path to the `aoci` binary (bare name is resolved through `PATH`) |
 | `callTimeoutMs` | `600000` | Per-tool-call timeout |
-| `defaultEnabled` | `false` | Initial switch state for projects with no saved state |
+| `defaultEnabled` | `false` | Bind every project to a new Session with no saved binding and no cwd match |
+| `autoBindByCwd` | `true` | A new Session binds the project whose root contains its cwd |
 | `trustedHosts` | `[]` | Extra Host/Origin authorities allowed on the local API |
 | `readOnly` | `false` | Block `init` / `scan` / `maintain` / `update_entry` / index-file edits |
 | `promptSection` | `false` | Inject a short AOCI discipline section into the system prompt |
@@ -122,8 +193,8 @@ pwsh -File .\install.ps1 -ProfileName desktop -ProjectsFile "$env:DSH_HOME\plugi
 
 | Tool | Purpose |
 | --- | --- |
-| `aoci_projects` | List projects, switch state, tool counts, binary verification, keeper/readOnly state, panel address |
-| `aoci_toggle` | `{ project, on }` — switch one project on or off |
+| `aoci_projects` | List projects, this Session's switch state, tool counts, binary verification, keeper/readOnly state, panel address |
+| `aoci_toggle` | `{ project, on, sessionId? }` — bind or unbind one project for the current Session |
 | `aoci_panel` | Ensure the status panel is running and return the stable entry address |
 | `aoci_prompt` | Generate a paste-ready bootstrap prompt for another session |
 | `aoci_validate` | Locally pre-check FRAS entry lines |
@@ -139,8 +210,8 @@ Requests with a non-loopback `Host` or `Origin` are rejected.
 | Route | Method | Purpose |
 | --- | --- | --- |
 | `/aoci/api/token` | GET | Issue the Bearer token |
-| `/aoci/api/state` | GET | Project/switch/binary state |
-| `/aoci/api/toggle` | POST | `{ project, on }` |
+| `/aoci/api/state` | GET | `?sessionId=<id>` — per-Session project/switch/binary state |
+| `/aoci/api/toggle` | POST | `{ project, on, sessionId }` — bind or unbind for one Session |
 | `/aoci/api/cognition` | GET | `?project=<serverName>` — value card, ledger, constraints, map, assets |
 | `/aoci/api/assets` | GET / POST | Inventory; POST `{ project, name, text, expectedSha256 }` saves |
 | `/aoci/api/assets/file` | GET | `?project=&name=` — full text + backups |
@@ -162,7 +233,7 @@ Requests with a non-loopback `Host` or `Origin` are rejected.
 
 ```powershell
 node tests/stub.mjs        # stub-context smoke: registration, hot switch, real aoci call, routes
-node tests/full-suite.mjs  # 80 checks: units, schemas, HTTP auth/fence/CAS, real repos, i18n, render smoke
+node tests/full-suite.mjs  # 98 checks: units, schemas, HTTP auth/fence/CAS, real repos, i18n, render smoke
 ```
 
 `full-suite.mjs` uses a temporary `repos.json` and a temporary state file, so it never touches your

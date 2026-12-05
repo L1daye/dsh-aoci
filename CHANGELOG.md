@@ -3,6 +3,17 @@
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.3] — 2026-12-06
+
+### Fixed
+
+- Project switches are now scoped to one Session: enabling a repository no longer exposes its tools
+  to every other Session in the same Harness process.
+- New Sessions auto-bind the repository containing their cwd; `defaultEnabled` now opts a new
+  Session into all projects instead of acting as a process-global switch.
+- Drift keeper and compaction receipts only consider the current Session's bound projects.
+- `state.json` remains backward-compatible: legacy `enabled` keys are kept but ignored; bindings are read from `sessions`.
+
 ## [0.2.2] — 2026-11-29
 
 ### Added

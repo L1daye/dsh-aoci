@@ -9,7 +9,7 @@
 #   2. add "dsh-aoci" to the profile package.json (dependencies + dsh.profile.bundles)
 #   3. remove the legacy `mcp-aoci-*` insert rows from <profile>\cordis.patch.yml, so the same
 #      tools are not registered twice
-#   4. seed <DSH_HOME>\plugins-data\aoci\state.json with every project on, only when it is absent
+#   4. seed <DSH_HOME>\plugins-data\aoci\state.json (session-scoped, no project pre-bound), only when absent
 #
 # Restart the Harness once afterwards: the bundle list is read at startup.
 [CmdletBinding()]
@@ -95,20 +95,17 @@ if (Test-Path $patch) {
 }
 
 # ---- 4. seed switch state ---------------------------------------------------------------------
+# Version 2 keeps one binding record per Session; nothing is bound globally at install time.
 if (-not (Test-Path (Join-Path $stateDir 'state.json'))) {
-  $repos = @()
-  $cfgPath = $projectsFile
-  if (Test-Path $cfgPath) { $repos = @((Get-Content $cfgPath -Raw | ConvertFrom-Json).repos | ForEach-Object { $_.root }) }
-  $st = [ordered]@{}
-  foreach ($r in $repos) { $st[$r] = @{ enabled = $true } }
-  if ($DryRun) { Write-Host "[dry] would seed state.json with $($repos.Count) projects on" }
+  $st = [ordered]@{ version = 2; sessions = [ordered]@{} }
+  if ($DryRun) { Write-Host '[dry] would seed state.json (session-scoped, no project pre-bound)' }
   else {
     New-Item -ItemType Directory -Force -Path $stateDir | Out-Null
     [System.IO.File]::WriteAllText((Join-Path $stateDir 'state.json'), ($st | ConvertTo-Json -Depth 4), $utf8)
-    Write-Host "seeded state.json ($($repos.Count) projects on)"
+    Write-Host 'seeded state.json (session-scoped, no project pre-bound)'
   }
 } else { Write-Host 'state.json exists — kept as is' }
 
 Write-Host ''
 Write-Host 'Next: restart the Harness once so the bundle loads. After that the composer shows an AOCI'
-Write-Host 'control with one switch per project; aoci_projects / aoci_toggle work from the conversation.'
+Write-Host 'control with one switch per project per Session; aoci_projects / aoci_toggle work from the conversation.'

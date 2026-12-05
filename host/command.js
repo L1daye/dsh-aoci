@@ -27,7 +27,7 @@ export function installAociCommand(ctx, deps) {
               : (invocation && invocation.agent && invocation.agent.session ? invocation.agent.session.cwd : undefined)
             const root = pathArg ? deps.resolvePath(pathArg) : await deps.locateRepo(cwd)
             if (!root) return { kind: 'error', text: 'No Git repository found. Use /aoci <absolute-path>, or bind a project first.' }
-            const res = await deps.onboard(root, { scan: !skipScan })
+            const res = await deps.onboard(root, { scan: !skipScan, sessionId: invocation && invocation.agent && invocation.agent.id ? invocation.agent.id : undefined })
             const stepText = (res.steps || []).map((s) => `${s.step}: ${s.ok ? 'OK' : 'FAIL'}${s.detail ? ' — ' + s.detail : ''}`).join('\n')
             if (!res.ok) return { kind: 'error', text: 'Onboard failed: ' + (res.error || '') + '\n' + stepText }
             try {

@@ -1,8 +1,8 @@
 {
   "name": "dsh-aoci",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "type": "module",
-  "description": "AOCI for DeepSeek Harness: one hot switch per repository plus a cognition panel. Owns its stdio MCP clients, registers each project's aoci tools as mcp__<serverName>__*, and adds a full AOCI view, index-file editor, prompt generator, local FRAS validation, incremental refresh, workspace discovery, one-shot onboarding, drift keeper and compaction receipts.",
+  "description": "AOCI for DeepSeek Harness: one per-Session hot switch per repository plus a cognition panel. Owns its stdio MCP clients, registers each project's aoci tools as mcp__<serverName>__* only for Sessions bound to that project, and adds a full AOCI view, index-file editor, prompt generator, local FRAS validation, incremental refresh, workspace discovery, one-shot onboarding, drift keeper and compaction receipts.",
   "license": "MIT",
   "author": "YG",
   "icon": "./icon.svg",
@@ -33,6 +33,7 @@
   },
   "files": [
     "host/index.js",
+    "host/bindings.js",
     "host/mcp-client.js",
     "host/http-util.js",
     "host/env.js",

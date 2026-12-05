@@ -120,7 +120,7 @@ window.__ModuleLoader__.load({
 
     // ---- composer control ---------------------------------------------------------------------
     function Row({ project, busy, onToggle }) {
-      const tone = project.lastError ? 'error' : project.running ? 'live' : 'idle'
+      const tone = project.lastError ? 'error' : project.enabled ? 'live' : 'idle'
       const count = project.tools && project.tools.total ? `${project.tools.visible}/${project.tools.total}` : '0'
       return h('div', { className: 'dsh-aoci-row' },
         h(Lamp, { tone }),
@@ -138,17 +138,18 @@ window.__ModuleLoader__.load({
         }, h('span', { className: 'dsh-aoci-knob', 'aria-hidden': 'true' })))
     }
 
-    function Panel() {
+    function Panel({ sessionId }) {
       const [state, setState] = React.useState(null)
       const [open, setOpen] = React.useState(false)
       const [busy, setBusy] = React.useState(null)
-      const load = React.useCallback(() => { getJson(STATE_ROUTE).then(setState).catch(() => setState(null)) }, [])
+      const stateUrl = sessionId ? `${STATE_ROUTE}?sessionId=${encodeURIComponent(sessionId)}` : STATE_ROUTE
+      const load = React.useCallback(() => { getJson(stateUrl).then(setState).catch(() => setState(null)) }, [stateUrl])
       React.useEffect(() => { load(); const t = setInterval(load, 10_000); return () => clearInterval(t) }, [load])
       const projects = state && Array.isArray(state.projects) ? state.projects : []
       const onCount = projects.filter((p) => p.enabled).length
       const toggle = (project, on) => {
         setBusy(project.root)
-        postJson(TOGGLE_ROUTE, { project: project.root, on })
+        postJson(TOGGLE_ROUTE, { project: project.root, on, sessionId })
           .then((report) => { if (report && report.projects) setState(report); else load() })
           .catch(() => load())
           .finally(() => setBusy(null))
@@ -174,8 +175,8 @@ window.__ModuleLoader__.load({
         ) : null)
     }
 
-    function Boundary() {
-      try { return Panel() } catch (error) {
+    function Boundary(props) {
+      try { return Panel(props || {}) } catch (error) {
         return h('span', { style: { fontSize: '11px', color: '#c05555' } }, 'AOCI: ' + String(error && error.message ? error.message : error))
       }
     }
@@ -194,7 +195,7 @@ window.__ModuleLoader__.load({
         children)
     }
 
-    function AociView() {
+    function AociView({ sessionId }) {
       const [lang, setLang] = React.useState(() => { try { return localStorage.getItem(LANG_KEY) || 'zh' } catch { return 'zh' } })
       const [state, setState] = React.useState(null)
       const [selected, setSelected] = React.useState(null)
@@ -207,14 +208,15 @@ window.__ModuleLoader__.load({
       const changeLang = (l) => { setLang(l); try { localStorage.setItem(LANG_KEY, l) } catch { /* ignore */ } }
       const t = (k, p) => tr(lang, k, p)
 
+      const stateUrl = sessionId ? `${STATE_ROUTE}?sessionId=${encodeURIComponent(sessionId)}` : STATE_ROUTE
       React.useEffect(() => {
-        getJson(STATE_ROUTE).then((s) => {
+        getJson(stateUrl).then((s) => {
           setState(s)
           const list = s && Array.isArray(s.projects) ? s.projects : []
-          const pick = list.find((p) => p.primary) || list[0]
+          const pick = list.find((p) => p.enabled) || list.find((p) => p.primary) || list[0]
           if (pick) setSelected(pick.serverName)
         }).catch((e) => setErr(String(e && e.message ? e.message : e)))
-      }, [])
+      }, [stateUrl])
 
       React.useEffect(() => {
         if (!selected) return
@@ -241,7 +243,7 @@ window.__ModuleLoader__.load({
       const projects = state && Array.isArray(state.projects) ? state.projects : []
       const toggle = (project) => {
         setBusy(true)
-        postJson(TOGGLE_ROUTE, { project: project.root, on: !project.enabled })
+        postJson(TOGGLE_ROUTE, { project: project.root, on: !project.enabled, sessionId })
           .then((report) => { if (report && report.projects) setState(report) })
           .catch(() => {})
           .finally(() => setBusy(false))
@@ -289,7 +291,7 @@ window.__ModuleLoader__.load({
             tabIndex: 0,
             onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') setSelected(p.serverName) },
           },
-          h(Lamp, { tone: p.lastError ? 'error' : p.running ? 'live' : 'idle' }),
+          h(Lamp, { tone: p.lastError ? 'error' : p.enabled ? 'live' : 'idle' }),
           h('span', { className: 'av-pname', title: p.root }, p.name),
           h('button', {
             type: 'button',
@@ -417,8 +419,8 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function ViewBoundary() {
-      try { return h(ViewErrorBoundary, null, h(AociView)) } catch (error) {
+    function ViewBoundary(props) {
+      try { return h(ViewErrorBoundary, null, h(AociView, { sessionId: props && props.sessionId })) } catch (error) {
         return h('div', { style: { padding: 24, fontSize: 13, color: '#c05555' } }, 'AOCI view: ' + String(error && error.message ? error.message : error))
       }
     }
@@ -573,6 +575,7 @@ window.__ModuleLoader__.load({
         id: 'dsh-aoci/control',
         order: 87,
         label: () => 'AOCI',
+        inject: (sessionId) => ({ sessionId }),
       }, Boundary))
       try {
         slots.inject('conversation.view', () => slots.register({
@@ -580,7 +583,8 @@ window.__ModuleLoader__.load({
           id: 'dsh-aoci/view',
           order: 30,
           label: 'AOCI',
-        }, () => h(ViewBoundary)))
+          inject: (sessionId) => ({ sessionId }),
+        }, ViewBoundary))
       } catch { /* view slot unavailable in this build: the composer control still works */ }
     }
 

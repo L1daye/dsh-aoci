@@ -2,10 +2,10 @@
 // of it (prompt generator, local FRAS validation, incremental refresh, discovery, one-shot onboard,
 // and a turn-start drift keeper).
 //
-// Each project in repos.json gets its own `aoci.exe --repo <root> mcp` child. Turning a project on
-// starts that child and registers its 9 tools as mcp__<serverName>__*; turning it off disposes those
-// registrations and stops the child. Disabled projects cost no context at all, and the switch is a
-// registry operation, so no Harness restart is involved.
+// Each project in repos.json gets its own `aoci.exe --repo <root> mcp` child. A Session binds the
+// projects it wants; only those projects' 9 tools become visible for that Session's steps, so two
+// Sessions never inherit each other's AOCI context. The child stays alive while any live Session is
+// bound to the project, and stops when the last bound Session goes away.
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import net from 'node:net'
@@ -27,6 +27,7 @@ import { collectCognition } from './cognition.js'
 import { readAssets, readAssetText, saveAsset, restoreAsset } from './assets.js'
 import { installAociCommand } from './command.js'
 import { installSystemPrompt } from './system-prompt.js'
+import { GLOBAL_SESSION, normalizeBindingState, projectsOfSession, isSessionBound, bindProject, countBoundSessions, matchProjectByCwd } from './bindings.js'
 
 const HOME = process.env.USERPROFILE || process.env.HOME || os.homedir()
 const DSH_HOME = process.env.DSH_HOME && process.env.DSH_HOME.trim() ? path.resolve(process.env.DSH_HOME.trim()) : path.join(HOME, '.dsh')
@@ -125,6 +126,7 @@ function applyInner(ctx, raw, diag) {
     exe: typeof raw.exe === 'string' && raw.exe.trim() ? raw.exe : DEFAULT_EXE,    callTimeoutMs: Number.isFinite(raw.callTimeoutMs) ? Math.max(5000, Math.trunc(raw.callTimeoutMs)) : 600_000,
     trustedHosts: Array.isArray(raw.trustedHosts) ? raw.trustedHosts : [],
     defaultEnabled: raw.defaultEnabled === true,
+    autoBindByCwd: raw.autoBindByCwd !== false,
     readOnly: raw.readOnly === true,
     promptSection: raw.promptSection === true,
     minAociVersion: typeof raw.minAociVersion === 'string' ? raw.minAociVersion : '0.1.0-rc21',
@@ -143,15 +145,16 @@ function applyInner(ctx, raw, diag) {
 
   let projects = readProjects(settings.projectsFile)
   const reloadProjects = () => { projects = readProjects(settings.projectsFile); return projects }
-  const state = readJsonFile(STATE_FILE, {}) || {}
+  const state = normalizeBindingState(readJsonFile(STATE_FILE, {}))
   const runtime = new Map() // root -> { client, tools, disposers, visible, total, lastError, serverVersion, busy }
+  const liveSessions = new Set([GLOBAL_SESSION])
 
-  const isEnabled = (repo) => {
-    const record = state[repo.root]
-    return record && typeof record.enabled === 'boolean' ? record.enabled : settings.defaultEnabled
-  }
-  const setEnabled = (repo, enabled) => {
-    state[repo.root] = { ...(state[repo.root] || {}), enabled: Boolean(enabled) }
+  const sessionProjects = (sessionId) => new Set(projectsOfSession(state, sessionId))
+  const sessionBound = (sessionId, root) => isSessionBound(state, sessionId, root)
+  const boundSessionsOf = (root) => countBoundSessions(state, root)
+  const liveBoundSessionsOf = (root) => countBoundSessions(state, root, [...liveSessions])
+  const persistBinding = (sessionId, root, enabled) => {
+    bindProject(state, sessionId, root, enabled)
     writeJsonFile(STATE_FILE, state)
   }
 
@@ -244,7 +247,9 @@ function applyInner(ctx, raw, diag) {
     let visible = 0
     for (const tool of slot.tools) {
       try {
-        slot.disposers.set(tool.name, ctx.tools.register(toolDefinition(repo, tool)))
+        slot.disposers.set(tool.name, ctx.tools.register(toolDefinition(repo, tool), {
+          when: ({ agent }) => Boolean(agent && agent.id && sessionBound(agent.id, repo.root)),
+        }))
         visible += 1
       } catch (error) {
         console.error(`[dsh-aoci] cannot register mcp__${repo.serverName}__${tool.name}: ${String(error?.message || error)}`)
@@ -315,10 +320,12 @@ function applyInner(ctx, raw, diag) {
     || projects.repos.find((r) => r.serverName === rootOrName)
     || projects.repos.find((r) => path.basename(r.root).toLowerCase() === String(rootOrName).toLowerCase())
 
-  const stateReport = async () => {
+  const stateReport = async (sessionId = GLOBAL_SESSION) => {
     const bin = await getBinary()
+    const active = sessionId || GLOBAL_SESSION
     return {
       ok: true,
+      sessionId: active,
       binary: { path: settings.exe, ok: bin.ok, version: bin.version || null, sha256: bin.sha256 ? bin.sha256.slice(0, 16) + '…' : null, reason: bin.reason || null },
       readOnly: settings.readOnly,
       keeper: settings.keeper.enabled,
@@ -329,8 +336,10 @@ function applyInner(ctx, raw, diag) {
           name: path.basename(repo.root),
           serverName: repo.serverName,
           primary: repo.primary,
-          enabled: isEnabled(repo),
+          enabled: sessionBound(active, repo.root),
           running: Boolean(slot && slot.client),
+          boundSessions: boundSessionsOf(repo.root),
+          liveSessions: liveBoundSessionsOf(repo.root),
           tools: { visible: slot ? slot.visible : 0, total: slot ? slot.total : 0 },
           lastError: slot ? slot.lastError : null,
           serverVersion: slot ? slot.serverVersion : null,
@@ -340,13 +349,41 @@ function applyInner(ctx, raw, diag) {
     }
   }
 
-  const setProjectEnabled = async (rootOrName, enabled) => {
+  const setProjectEnabled = async (rootOrName, enabled, sessionId = GLOBAL_SESSION) => {
     const repo = findProject(rootOrName)
     if (!repo) throw new Error(`unknown project: ${rootOrName}`)
-    setEnabled(repo, enabled)
+    const active = sessionId || GLOBAL_SESSION
+    persistBinding(active, repo.root, enabled)
     if (enabled) await enableProject(repo)
-    else disableProject(repo)
-    return stateReport()
+    else if (liveBoundSessionsOf(repo.root) === 0) disableProject(repo)
+    return stateReport(active)
+  }
+
+  /** Initialize a freshly created or resumed Session: restore its bindings or auto-bind its cwd. */
+  const syncLiveSession = (agent) => {
+    const sessionId = agent && typeof agent.id === 'string' ? agent.id : undefined
+    if (!sessionId) return
+    liveSessions.add(sessionId)
+    const exists = state.sessions[sessionId] && Array.isArray(state.sessions[sessionId].projects)
+    if (!exists) {
+      const cwd = agent.session && agent.session.header ? agent.session.header.cwd : undefined
+      const match = settings.autoBindByCwd ? matchProjectByCwd(projects.repos, cwd) : undefined
+      const initial = match ? [match.root] : (settings.defaultEnabled ? projects.repos.map((r) => r.root) : [])
+      state.sessions[sessionId] = { projects: initial, updatedAt: new Date().toISOString() }
+      writeJsonFile(STATE_FILE, state)
+    }
+    for (const root of projectsOfSession(state, sessionId)) {
+      const repo = projects.repos.find((r) => r.root === root)
+      if (repo) enableProject(repo).catch(() => {})
+    }
+  }
+
+  /** Drop one Session from the live set; stop any project no remaining live Session uses. */
+  const releaseLiveSession = (agent) => {
+    const sessionId = agent && typeof agent.id === 'string' ? agent.id : undefined
+    if (!sessionId) return
+    liveSessions.delete(sessionId)
+    for (const repo of projects.repos) if (liveBoundSessionsOf(repo.root) === 0) disableProject(repo)
   }
 
   // ---- host tools -------------------------------------------------------------------------
@@ -380,7 +417,8 @@ function applyInner(ctx, raw, diag) {
       repo = projects.repos.find((r) => r.root.toLowerCase() === String(root).toLowerCase())
       steps.push({ step: 'register', ok: true, detail: 'serverName=' + serverName })
     } else steps.push({ step: 'register', ok: true, detail: '已在 repos.json（' + repo.serverName + '）' })
-    setEnabled(repo, true)
+    const sessionId = opts.sessionId || GLOBAL_SESSION
+    persistBinding(sessionId, repo.root, true)
     const slot = await enableProject(repo)
     steps.push({ step: 'enable', ok: Boolean(slot.client), detail: slot.client ? `${slot.visible}/${slot.total} tools` : (slot.lastError || '') })
     const tools = slot.client ? slot.tools.map((t) => t.name) : []
@@ -400,25 +438,33 @@ function applyInner(ctx, raw, diag) {
 
   const projectsTool = defineTool({
     name: 'aoci_projects',
-    description: 'List AOCI projects, which of them are switched on, their tool counts, binary verification, keeper/readOnly state, and the panel address.',
+    description: 'List AOCI projects visible to this Session, their per-Session switch state, tool counts, binary verification, keeper/readOnly state, and the panel address.',
     parameters: { type: 'object', properties: {} },
     output: textOutput(renderProjects),
-    async execute() { return stateReport() },
+    async execute(_args, exec) {
+      if (exec && exec.agent) syncLiveSession(exec.agent)
+      return stateReport(exec && exec.agent ? exec.agent.id : GLOBAL_SESSION)
+    },
   })
 
   const toggleTool = defineTool({
     name: 'aoci_toggle',
-    description: 'Switch one AOCI project on or off. Off disposes its tools and stops its process, so it costs no context. Accepts the folder name, serverName, or absolute root.',
+    description: 'Switch one AOCI project on or off for the current Session only. Off disposes its tools for this Session; the process stops when no live Session uses the project. Accepts the folder name, serverName, or absolute root.',
     parameters: {
       type: 'object',
       properties: {
         project: { type: 'string', description: 'Project folder name, serverName, or absolute root' },
-        on: { type: 'boolean', description: 'true to switch on, false to switch off' },
+        on: { type: 'boolean', description: 'true to bind this Session to the project, false to unbind it' },
+        sessionId: { type: 'string', description: 'Optional Session id when calling outside an Agent; ignored inside a Session' },
       },
       required: ['project', 'on'],
     },
     output: textOutput((v) => (v.projects || []).map((p) => `  ${p.enabled ? 'on ' : 'off'}  ${p.name.padEnd(22)} ${p.enabled ? `${p.tools.visible}/${p.tools.total}` : '—'}${p.lastError ? '  (' + p.lastError + ')' : ''}`).join('\n')),
-    async execute(args) { return setProjectEnabled(args.project, args.on === true) },
+    async execute(args, exec) {
+      const sessionId = exec && exec.agent && exec.agent.id ? exec.agent.id : (typeof args.sessionId === 'string' && args.sessionId ? args.sessionId : GLOBAL_SESSION)
+      if (exec && exec.agent) syncLiveSession(exec.agent)
+      return setProjectEnabled(args.project, args.on === true, sessionId)
+    },
   })
 
   const panelTool = defineTool({
@@ -565,9 +611,10 @@ function applyInner(ctx, raw, diag) {
       const prompt = v.bootstrapPrompt ? ['', '把下面这段交给要使用该索引的会话：', '---', v.bootstrapPrompt, '---'] : []
       return [head, ...steps, ...prompt].join('\n')
     }),
-    async execute(args) {
+    async execute(args, exec) {
       if (settings.readOnly) return { ok: false, error: '只读模式：已禁止 init/scan 写操作。', steps: [] }
-      return onboard(path.resolve(String(args.path || '')), { scan: args.scan !== false })
+      if (exec && exec.agent) syncLiveSession(exec.agent)
+      return onboard(path.resolve(String(args.path || '')), { scan: args.scan !== false, sessionId: exec && exec.agent ? exec.agent.id : GLOBAL_SESSION })
     },
   })
 
@@ -598,13 +645,29 @@ function applyInner(ctx, raw, diag) {
     }
   }, 'dsh-aoci: host tools')
 
-  // Start only the projects the state says are on.
+  // Runtime children start only for projects a live Session binds; a new Session auto-binds its cwd.
   ctx.effect(() => {
-    for (const repo of projects.repos) {
-      if (isEnabled(repo)) enableProject(repo).catch(() => {})
+    const disposers = []
+    if (typeof ctx.on === 'function') {
+      const offCreated = ctx.on('agent/created', ({ agent }) => syncLiveSession(agent))
+      const offDisposed = ctx.on('agent/disposed', ({ agent }) => releaseLiveSession(agent))
+      if (typeof offCreated === 'function') disposers.push(offCreated)
+      if (typeof offDisposed === 'function') disposers.push(offDisposed)
     }
-    return () => { for (const repo of projects.repos) disableProject(repo) }
-  }, 'dsh-aoci: project runtimes')
+    try {
+      if (typeof ctx.inject === 'function') {
+        ctx.inject(['agents'], (scope) => {
+          try { if (scope.agents && typeof scope.agents.list === 'function') for (const agent of scope.agents.list()) syncLiveSession(agent) } catch { /* no agents service */ }
+        })
+      } else if (ctx.agents && typeof ctx.agents.list === 'function') {
+        for (const agent of ctx.agents.list()) syncLiveSession(agent)
+      }
+    } catch { /* no agents service */ }
+    return () => {
+      while (disposers.length > 0) { try { disposers.pop()?.() } catch { /* ignore */ } }
+      for (const repo of projects.repos) disableProject(repo)
+    }
+  }, 'dsh-aoci: session bindings')
 
   // ---- keeper: surface drift at the start of a turn (B4) -----------------------------------
   installKeeper(ctx, {
@@ -614,7 +677,10 @@ function applyInner(ctx, raw, diag) {
     reminderCooldownMs: settings.keeper.reminderCooldownMs,
     minFindings: settings.keeper.minFindings,
     receiptEnabled: settings.keeper.receipt !== false,
-    resolveTargets: () => projects.repos.filter(isEnabled).map((r) => ({ slug: r.serverName, root: r.root, name: path.basename(r.root), primary: r.primary })),
+    resolveTargets: (agent) => {
+      const roots = sessionProjects(agent && agent.id ? agent.id : GLOBAL_SESSION)
+      return projects.repos.filter((r) => roots.has(r.root)).map((r) => ({ slug: r.serverName, root: r.root, name: path.basename(r.root), primary: r.primary }))
+    },
   })
 
   // ---- /aoci slash command (D4): locate → onboard → steer --------------------------------
@@ -651,12 +717,15 @@ function applyInner(ctx, raw, diag) {
       `dsh-aoci: ${pathname} route`,
     )
     route('/aoci/api/token', (req, res) => sendJson(res, 200, { ok: true, token: httpAuth.token }), { token: false })
-    route('/aoci/api/state', async (req, res) => sendJson(res, 200, await stateReport()))
+    route('/aoci/api/state', async (req, res) => {
+      const url = new URL(req.url || '/', 'http://127.0.0.1')
+      return sendJson(res, 200, await stateReport(url.searchParams.get('sessionId') || GLOBAL_SESSION))
+    })
     route('/aoci/api/toggle', async (req, res) => {
       const body = await readJsonBody(req).catch(() => ({}))
       if (!body || typeof body.project !== 'string') return sendJson(res, 400, { ok: false, error: 'project is required' })
       try {
-        const report = await setProjectEnabled(body.project, body.on === true)
+        const report = await setProjectEnabled(body.project, body.on === true, typeof body.sessionId === 'string' && body.sessionId ? body.sessionId : GLOBAL_SESSION)
         return sendJson(res, 200, report)
       } catch (error) {
         return sendJson(res, 400, { ok: false, error: String(error?.message || error) })

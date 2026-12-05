@@ -38,6 +38,7 @@ const discovery = await import(pathToFileURL(path.join(PLUGIN, 'host/discovery.j
 const cognition = await import(pathToFileURL(path.join(PLUGIN, 'host/cognition.js')).href)
 const assets = await import(pathToFileURL(path.join(PLUGIN, 'host/assets.js')).href)
 const keeperMod = await import(pathToFileURL(path.join(PLUGIN, 'host/keeper.js')).href)
+const bindings = await import(pathToFileURL(path.join(PLUGIN, 'host/bindings.js')).href)
 
 // ---- temp fixtures -------------------------------------------------------------------------
 const tmpRepo = path.join(tmpRoot, 'tmp-repo')
@@ -145,6 +146,10 @@ check('refresh: filters AOCI own assets', !plan.changed.some((f) => f.startsWith
 
 check('discovery: normalizePath slash/case', discovery.normalizePath('E:\\Test\\X\\') === discovery.normalizePath('e:/test/x'))
 check('discovery: slugOf', discovery.slugOf('My Repo!!') === 'my-repo')
+check('bindings: matchProjectByCwd picks the longest root', bindings.matchProjectByCwd([{ root: 'E:/a' }, { root: 'E:/a/b' }], 'E:/a/b/c').root === 'E:/a/b')
+const bindingState = {}
+bindings.bindProject(bindingState, 's1', 'E:/a', true)
+check('bindings: per-session bind/unbind isolation', bindings.isSessionBound(bindingState, 's1', 'E:/a') === true && bindings.isSessionBound(bindingState, 's2', 'E:/a') === false)
 const disc = await discovery.discoverWorkspaces({ home: path.join(os.homedir(), '.dsh'), scanRoots: ['E:\\test'] })
 check('discovery: finds the configured indexed repos', disc.workspaces.filter((w) => w.hasIndex).length >= real.repos.length)
 
@@ -212,6 +217,15 @@ check('route: toggle on temp project returns enabled + tools', tempOn.status ===
 const tempTools = [...tools.keys()].filter((n) => n.startsWith('mcp__aoci_tmp__'))
 check('route: toggled temp project registers 9 tools', tempTools.length === 9, tempTools.join(','))
 await callRoute('/aoci/api/toggle', { method: 'POST', url: '/aoci/api/toggle', headers: AUTH, body: { project: 'aoci_tmp', on: false } })
+const stateS1 = await callRoute('/aoci/api/state', { url: '/aoci/api/state?sessionId=session-one', headers: AUTH })
+check('route: state filters by session', stateS1.status === 200 && stateS1.json.projects.every((p) => p.enabled === false))
+const sessionOn = await callRoute('/aoci/api/toggle', { method: 'POST', url: '/aoci/api/toggle', headers: AUTH, body: { project: 'aoci_tmp', on: true, sessionId: 'session-one' } })
+check('route: session toggle binds only that session', sessionOn.status === 200 && sessionOn.json.projects.find((p) => p.serverName === 'aoci_tmp').enabled === true)
+const stateS2 = await callRoute('/aoci/api/state', { url: '/aoci/api/state?sessionId=session-two', headers: AUTH })
+check('route: second session stays unbound', stateS2.status === 200 && stateS2.json.projects.find((p) => p.serverName === 'aoci_tmp').enabled === false)
+const stateS1b = await callRoute('/aoci/api/state', { url: '/aoci/api/state?sessionId=session-one', headers: AUTH })
+check('route: first session keeps its binding', stateS1b.status === 200 && stateS1b.json.projects.find((p) => p.serverName === 'aoci_tmp').enabled === true)
+await callRoute('/aoci/api/toggle', { method: 'POST', url: '/aoci/api/toggle', headers: AUTH, body: { project: 'aoci_tmp', on: false, sessionId: 'session-one' } })
 const cogRoute = await callRoute('/aoci/api/cognition', { url: `/aoci/api/cognition?project=${encodeURIComponent(real.repos[0].serverName)}`, headers: AUTH })
 check('route: cognition returns metrics', cogRoute.status === 200 && cogRoute.json.ok === true && cogRoute.json.cognition.metrics.entryCount > 0)
 const assetsRoute = await callRoute('/aoci/api/assets', { url: `/aoci/api/assets?project=${encodeURIComponent(real.repos[0].serverName)}`, headers: AUTH })

@@ -47,7 +47,8 @@ check('all expected host tools present', HOST_TOOLS.every((n) => tools.has(n)), 
 check('no project tools before a switch', [...tools.keys()].filter((n) => n.startsWith('mcp__')).length === 0)
 
 const projects = await tools.get('aoci_projects').execute()
-check('aoci_projects lists the repos.json entries', Array.isArray(projects.projects) && projects.projects.length === 3, `${projects.projects.map((p) => `${p.name}:${p.enabled}`).join(' ')}`)
+const expectedProjects = readProjects(process.env.DSH_AOCI_PROJECTS || path.join(os.homedir(), 'Tools', 'aoci', 'repos.json')).repos.length
+check('aoci_projects lists the repos.json entries', Array.isArray(projects.projects) && projects.projects.length === expectedProjects, `${projects.projects.map((p) => `${p.name}:${p.enabled}`).join(' ')}`)
 check('binary verification reports a version', Boolean(projects.binary && projects.binary.version), JSON.stringify(projects.binary))
 
 // A3: argument validation rejects a bad call before any side effect.
