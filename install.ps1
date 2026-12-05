@@ -5,8 +5,8 @@
 #   .\install.ps1 -Uninstall
 #
 # What it does:
-#   1. symlink this folder into <profile>\node_modules\dsh-aoci
-#   2. add "dsh-aoci" to the profile package.json (dependencies + dsh.profile.bundles)
+#   1. symlink this folder into <profile>\node_modules\@l1daye\dsh-aoci
+#   2. add "@l1daye/dsh-aoci" to the profile package.json (dependencies + dsh.profile.bundles)
 #   3. remove the legacy `mcp-aoci-*` insert rows from <profile>\cordis.patch.yml, so the same
 #      tools are not registered twice
 #   4. seed <DSH_HOME>\plugins-data\aoci\state.json (session-scoped, no project pre-bound), only when absent
@@ -24,10 +24,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$pkgName = (Get-Content (Join-Path $here 'package.json') -Raw | ConvertFrom-Json).name
+if (-not $pkgName) { throw 'package.json name is empty' }
 $profileDir = Join-Path $DshHome "profiles\$ProfileName"
 $pkgJson = Join-Path $profileDir 'package.json'
 $patch = Join-Path $profileDir 'cordis.patch.yml'
-$link = Join-Path $profileDir 'node_modules\dsh-aoci'
+$link = Join-Path $profileDir ('node_modules\' + ($pkgName -replace '/', '\'))
 $projectsFile = if ($ProjectsFile) { $ProjectsFile } else { Join-Path $DshHome 'plugins-data\aoci\repos.json' }
 $stateDir = Join-Path $DshHome 'plugins-data\aoci'
 
@@ -36,13 +38,13 @@ $stamp = Get-Date -Format 'yyyyMMddHHmmss'
 
 if ($Uninstall) {
   $j = Get-Content $pkgJson -Raw | ConvertFrom-Json
-  $j.dependencies.PSObject.Properties.Remove('dsh-aoci')
-  $j.dsh.profile.bundles = @($j.dsh.profile.bundles | Where-Object { $_ -ne 'dsh-aoci' })
-  if ($DryRun) { Write-Host '[dry] would unregister dsh-aoci and remove the symlink'; return }
+  $j.dependencies.PSObject.Properties.Remove($pkgName)
+  $j.dsh.profile.bundles = @($j.dsh.profile.bundles | Where-Object { $_ -ne $pkgName })
+  if ($DryRun) { Write-Host "[dry] would unregister $pkgName and remove the symlink"; return }
   Copy-Item $pkgJson "$pkgJson.bak-$stamp" -Force
   [System.IO.File]::WriteAllText($pkgJson, ($j | ConvertTo-Json -Depth 20), $utf8)
   if (Test-Path $link) { (Get-Item $link).Delete() }
-  Write-Host 'removed dsh-aoci from the profile (state.json kept)'
+  Write-Host "removed $pkgName from the profile (state.json kept)"
   return
 }
 
@@ -52,6 +54,8 @@ Write-Host "package : $here"
 # ---- 1. symlink -------------------------------------------------------------------------------
 if ($DryRun) { Write-Host "[dry] would link $link -> $here" }
 else {
+  $linkParent = Split-Path -Parent $link
+  if (-not (Test-Path $linkParent)) { New-Item -ItemType Directory -Force -Path $linkParent | Out-Null }
   if (Test-Path $link) { (Get-Item $link).Delete() }
   New-Item -ItemType SymbolicLink -Path $link -Target $here | Out-Null
   Write-Host 'linked into node_modules'
@@ -59,9 +63,14 @@ else {
 
 # ---- 2. package.json --------------------------------------------------------------------------
 $j = Get-Content $pkgJson -Raw | ConvertFrom-Json
-$j.dependencies | Add-Member -NotePropertyName 'dsh-aoci' -NotePropertyValue ("link:" + ($here -replace '\\', '/')) -Force
-if ($j.dsh.profile.bundles -notcontains 'dsh-aoci') { $j.dsh.profile.bundles = @($j.dsh.profile.bundles) + 'dsh-aoci' }
-if ($DryRun) { Write-Host '[dry] would add dsh-aoci to dependencies and bundles' }
+# Migrate the pre-scope package name if it is still present.
+if ($pkgName -ne 'dsh-aoci') {
+  $j.dependencies.PSObject.Properties.Remove('dsh-aoci')
+  $j.dsh.profile.bundles = @($j.dsh.profile.bundles | Where-Object { $_ -ne 'dsh-aoci' })
+}
+$j.dependencies | Add-Member -NotePropertyName $pkgName -NotePropertyValue ("link:" + ($here -replace '\\', '/')) -Force
+if ($j.dsh.profile.bundles -notcontains $pkgName) { $j.dsh.profile.bundles = @($j.dsh.profile.bundles) + $pkgName }
+if ($DryRun) { Write-Host "[dry] would add $pkgName to dependencies and bundles" }
 else {
   Copy-Item $pkgJson "$pkgJson.bak-$stamp" -Force
   [System.IO.File]::WriteAllText($pkgJson, ($j | ConvertTo-Json -Depth 20), $utf8)

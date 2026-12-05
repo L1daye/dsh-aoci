@@ -42,21 +42,21 @@ pwsh -File .\install.ps1 -ProfileName desktop -ProjectsFile "$env:DSH_HOME\plugi
 # 重启一次 DeepSeek Harness：bundle 列表在启动时读取
 ```
 
-`install.ps1` 会把本目录链接进 profile 的 `node_modules`，把 `dsh-aoci` 加入 profile 的 `dependencies` 与 `dsh.profile.bundles`，移除旧的 `mcp-aoci-*` patch 行；首次运行时会初始化会话级 `state.json`（不预绑定任何项目）。支持 `-DryRun` 预览、`-Uninstall` 卸载。
+`install.ps1` 会把本目录链接进 profile 的 `node_modules`，把 `@l1daye/dsh-aoci` 加入 profile 的 `dependencies` 与 `dsh.profile.bundles`，移除旧的 `mcp-aoci-*` patch 行；首次运行时会初始化会话级 `state.json`（不预绑定任何项目）。支持 `-DryRun` 预览、`-Uninstall` 卸载。
 
 ### 方式 B —— 手动
 
 1. 把包链接进 profile：
    ```json
    // <DSH_HOME>/profiles/desktop/package.json
-   "dependencies": { "dsh-aoci": "link:C:/path/to/dsh-aoci" },
-   "dsh": { "profile": { "bundles": ["dsh-aoci"] } }
+   "dependencies": { "@l1daye/dsh-aoci": "link:C:/path/to/dsh-aoci" },
+   "dsh": { "profile": { "bundles": ["@l1daye/dsh-aoci"] } }
    ```
 2. 在 `<DSH_HOME>/profiles/desktop/cordis.patch.yml` 挂载主机行：
    ```yaml
    - insert:
        - id: aoci-host
-         name: dsh-aoci
+         name: '@l1daye/dsh-aoci'
          config:
            projectsFile: 'C:/Users/you/.dsh/plugins-data/aoci/repos.json'
            exe: 'C:/Users/you/Tools/aoci/aoci.exe'
