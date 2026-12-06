@@ -39,7 +39,7 @@ direction needs a Harness restart.
 
 | Component | Version |
 | --- | --- |
-| DeepSeek Harness (desktop) | `0.2.2-rc.1` or newer (0.2.2 line tested) |
+| DeepSeek Harness (desktop) | `0.2.2-rc.1` or newer (tested with `0.2.2-rc.5`) |
 | Node.js | 20+ |
 | `aoci` CLI | `0.1.0-rc21`+ (tested with `0.2.0-rc3`) |
 
@@ -58,7 +58,7 @@ pwsh -File .\install.ps1 -ProfileName desktop -ProjectsFile "$env:DSH_HOME\plugi
 # restart DeepSeek Harness once: the bundle list is read at startup
 ```
 
-`install.ps1` links this folder into the profile's `node_modules`, adds `@l1daye/dsh-aoci` to the profile
+`install.ps1` links this folder into the profile's `node_modules`, adds `@lidaye114/dsh-aoci` to the profile
 `dependencies` and `dsh.profile.bundles`, removes legacy `mcp-aoci-*` patch rows, and seeds a
 session-scoped `state.json` once when it is absent (no project is pre-bound). Use `-DryRun` to preview,
 `-Uninstall` to remove.
@@ -68,14 +68,14 @@ session-scoped `state.json` once when it is absent (no project is pre-bound). Us
 1. Link the package into the profile:
    ```json
    // <DSH_HOME>/profiles/desktop/package.json
-   "dependencies": { "@l1daye/dsh-aoci": "link:C:/path/to/dsh-aoci" },
-   "dsh": { "profile": { "bundles": ["@l1daye/dsh-aoci"] } }
+   "dependencies": { "@lidaye114/dsh-aoci": "link:C:/path/to/dsh-aoci" },
+   "dsh": { "profile": { "bundles": ["@lidaye114/dsh-aoci"] } }
    ```
 2. Mount the host row in `<DSH_HOME>/profiles/desktop/cordis.patch.yml`:
    ```yaml
    - insert:
        - id: aoci-host
-         name: '@l1daye/dsh-aoci'
+         name: '@lidaye114/dsh-aoci'
          config:
            projectsFile: 'C:/Users/you/.dsh/plugins-data/aoci/repos.json'
            exe: 'C:/Users/you/Tools/aoci/aoci.exe'
@@ -233,7 +233,7 @@ Requests with a non-loopback `Host` or `Origin` are rejected.
 
 ```powershell
 node tests/stub.mjs        # stub-context smoke: registration, hot switch, real aoci call, routes
-node tests/full-suite.mjs  # 98 checks: units, schemas, HTTP auth/fence/CAS, real repos, i18n, render smoke
+node tests/full-suite.mjs  # 102 checks: units, schemas, HTTP auth/fence/CAS, real repos, i18n, render smoke
 ```
 
 `full-suite.mjs` uses a temporary `repos.json` and a temporary state file, so it never touches your

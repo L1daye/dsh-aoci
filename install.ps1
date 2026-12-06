@@ -5,10 +5,10 @@
 #   .\install.ps1 -Uninstall
 #
 # What it does:
-#   1. symlink this folder into <profile>\node_modules\@l1daye\dsh-aoci
-#   2. add "@l1daye/dsh-aoci" to the profile package.json (dependencies + dsh.profile.bundles)
-#   3. remove the legacy `mcp-aoci-*` insert rows from <profile>\cordis.patch.yml, so the same
-#      tools are not registered twice
+#   1. symlink this folder into <profile>\node_modules\@lidaye114\dsh-aoci
+#   2. add "@lidaye114/dsh-aoci" to the profile package.json (dependencies + dsh.profile.bundles)
+#   3. reconcile the `aoci-host` insert row in <profile>\cordis.patch.yml to the current package
+#      name, create it when missing, and remove the legacy `mcp-aoci-*` rows
 #   4. seed <DSH_HOME>\plugins-data\aoci\state.json (session-scoped, no project pre-bound), only when absent
 #
 # Restart the Harness once afterwards: the bundle list is read at startup.
@@ -63,10 +63,13 @@ else {
 
 # ---- 2. package.json --------------------------------------------------------------------------
 $j = Get-Content $pkgJson -Raw | ConvertFrom-Json
-# Migrate the pre-scope package name if it is still present.
-if ($pkgName -ne 'dsh-aoci') {
-  $j.dependencies.PSObject.Properties.Remove('dsh-aoci')
-  $j.dsh.profile.bundles = @($j.dsh.profile.bundles | Where-Object { $_ -ne 'dsh-aoci' })
+# Migrate package names from earlier installations.
+$legacyNames = @('dsh-aoci', '@l1daye/dsh-aoci')
+foreach ($legacy in $legacyNames) {
+  if ($legacy -ne $pkgName) {
+    $j.dependencies.PSObject.Properties.Remove($legacy)
+    $j.dsh.profile.bundles = @($j.dsh.profile.bundles | Where-Object { $_ -ne $legacy })
+  }
 }
 $j.dependencies | Add-Member -NotePropertyName $pkgName -NotePropertyValue ("link:" + ($here -replace '\\', '/')) -Force
 if ($j.dsh.profile.bundles -notcontains $pkgName) { $j.dsh.profile.bundles = @($j.dsh.profile.bundles) + $pkgName }
@@ -77,30 +80,51 @@ else {
   Write-Host 'registered bundle'
 }
 
-# ---- 3. drop legacy mcp-aoci rows -------------------------------------------------------------
+# ---- 3. reconcile the aoci-host row and drop legacy mcp-aoci rows ------------------------------
+$patchItems = New-Object System.Collections.ArrayList
 if (Test-Path $patch) {
   $lines = [System.IO.File]::ReadAllLines($patch)
-  $items = New-Object System.Collections.ArrayList
   $cur = $null
   foreach ($line in $lines) {
-    if ($line -match '^- ') { if ($null -ne $cur) { [void]$items.Add($cur) }; $cur = New-Object System.Collections.ArrayList }
+    if ($line -match '^- ') { if ($null -ne $cur) { [void]$patchItems.Add($cur) }; $cur = New-Object System.Collections.ArrayList }
     if ($null -ne $cur) { [void]$cur.Add($line) }
   }
-  if ($null -ne $cur) { [void]$items.Add($cur) }
-  $kept = New-Object System.Collections.ArrayList; $dropped = @()
-  foreach ($item in $items) {
-    $text = ($item -join "`n")
-    if ($text -match 'id:\s*mcp-aoci') { $m = [regex]::Match($text, 'id:\s*(mcp-aoci[-\w]*)'); $dropped += $(if ($m.Success) { $m.Groups[1].Value } else { '(?)' }) }
-    else { [void]$kept.Add($text) }
-  }
-  if ($dropped.Count -gt 0) {
-    if ($DryRun) { Write-Host "[dry] would drop legacy rows: $($dropped -join ', ')" }
-    else {
-      Copy-Item $patch "$patch.bak-$stamp" -Force
-      [System.IO.File]::WriteAllText($patch, (($kept -join "`n").TrimEnd() + "`n"), $utf8)
-      Write-Host "dropped legacy rows: $($dropped -join ', ')"
+  if ($null -ne $cur) { [void]$patchItems.Add($cur) }
+}
+$kept = New-Object System.Collections.ArrayList; $dropped = @(); $hostRow = $false
+foreach ($item in $patchItems) {
+  $text = ($item -join "`n")
+  if ($text -match 'id:\s*mcp-aoci') {
+    $m = [regex]::Match($text, 'id:\s*(mcp-aoci[-\w]*)')
+    $dropped += $(if ($m.Success) { $m.Groups[1].Value } else { '(?)' })
+  } elseif ($text -match 'id:\s*aoci-host') {
+    $hostRow = $true
+    $normalized = foreach ($line in $item) {
+      if ($line -match '^(\s*name:\s*).*$') { $Matches[1] + "'" + $pkgName + "'" } else { $line }
     }
-  } else { Write-Host 'no legacy mcp-aoci rows to drop' }
+    [void]$kept.Add(($normalized -join "`n"))
+  } else { [void]$kept.Add($text) }
+}
+if (-not $hostRow) {
+  $projectsFileYaml = $projectsFile.Replace("'", "''")
+  $block = @"
+- insert:
+    - id: aoci-host
+      name: '$pkgName'
+      config:
+        projectsFile: '$projectsFileYaml'
+        exe: 'aoci'
+"@
+  [void]$kept.Add($block.TrimEnd())
+}
+if ($DryRun) {
+  if ($dropped.Count -gt 0) { Write-Host "[dry] would drop legacy rows: $($dropped -join ', ')" }
+  Write-Host "[dry] would ensure aoci-host row -> $pkgName"
+} else {
+  if (Test-Path $patch) { Copy-Item $patch "$patch.bak-$stamp" -Force }
+  [System.IO.File]::WriteAllText($patch, (($kept -join "`n").TrimEnd() + "`n"), $utf8)
+  if ($dropped.Count -gt 0) { Write-Host "dropped legacy rows: $($dropped -join ', ')" }
+  Write-Host "aoci-host row ready for $pkgName"
 }
 
 # ---- 4. seed switch state ---------------------------------------------------------------------

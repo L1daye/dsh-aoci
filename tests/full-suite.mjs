@@ -330,8 +330,9 @@ const fakeReact = {
   Component: FakeComponent,
 }
 let clientModule = null
+let clientModuleId = null
 const sandbox = {
-  window: { __ModuleLoader__: { load: (spec) => { clientModule = spec.factory((name) => (name === 'react' ? fakeReact : undefined)) } } },
+  window: { __ModuleLoader__: { load: (spec) => { clientModuleId = spec.id; clientModule = spec.factory((name) => (name === 'react' ? fakeReact : undefined)) } } },
   require: (name) => (name === 'react' ? fakeReact : undefined),
   console,
   localStorage: { getItem: () => null, setItem: () => {} },
@@ -340,6 +341,8 @@ const sandbox = {
 }
 try {
   vm.runInNewContext(clientSrc, sandbox)
+  const packageName = JSON.parse(fs.readFileSync(path.join(PLUGIN, 'package.json'), 'utf8')).name
+  check('client: module id matches package name', clientModuleId === packageName, `id=${clientModuleId} package=${packageName}`)
   const fakeSlots = {
     inject: (name, cb) => { try { cb() } catch { /* ignore */ } },
     register: (spec, comp) => { if (spec && spec.name === 'conversation.view') viewComp = comp },

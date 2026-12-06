@@ -13,7 +13,7 @@
 //   signature  the square status lamp at the head of every row
 //   no glow, no gradient, no emoji.
 window.__ModuleLoader__.load({
-  id: 'dsh-aoci',
+  id: '@lidaye114/dsh-aoci',
   factory(require) {
     const React = require('react')
     const h = React.createElement

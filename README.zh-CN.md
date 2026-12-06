@@ -25,7 +25,7 @@
 
 | 组件 | 版本 |
 | --- | --- |
-| DeepSeek Harness（桌面版） | `0.2.2-rc.1` 或更新（实测 0.2.2 线） |
+| DeepSeek Harness（桌面版） | `0.2.2-rc.1` 或更新（实测 `0.2.2-rc.5` 可正常使用） |
 | Node.js | 20+ |
 | `aoci` CLI | `0.1.0-rc21`+（实测 `0.2.0-rc3`） |
 
@@ -42,21 +42,21 @@ pwsh -File .\install.ps1 -ProfileName desktop -ProjectsFile "$env:DSH_HOME\plugi
 # 重启一次 DeepSeek Harness：bundle 列表在启动时读取
 ```
 
-`install.ps1` 会把本目录链接进 profile 的 `node_modules`，把 `@l1daye/dsh-aoci` 加入 profile 的 `dependencies` 与 `dsh.profile.bundles`，移除旧的 `mcp-aoci-*` patch 行；首次运行时会初始化会话级 `state.json`（不预绑定任何项目）。支持 `-DryRun` 预览、`-Uninstall` 卸载。
+`install.ps1` 会把本目录链接进 profile 的 `node_modules`，把 `@lidaye114/dsh-aoci` 加入 profile 的 `dependencies` 与 `dsh.profile.bundles`，移除旧的 `mcp-aoci-*` patch 行；首次运行时会初始化会话级 `state.json`（不预绑定任何项目）。支持 `-DryRun` 预览、`-Uninstall` 卸载。
 
 ### 方式 B —— 手动
 
 1. 把包链接进 profile：
    ```json
    // <DSH_HOME>/profiles/desktop/package.json
-   "dependencies": { "@l1daye/dsh-aoci": "link:C:/path/to/dsh-aoci" },
-   "dsh": { "profile": { "bundles": ["@l1daye/dsh-aoci"] } }
+   "dependencies": { "@lidaye114/dsh-aoci": "link:C:/path/to/dsh-aoci" },
+   "dsh": { "profile": { "bundles": ["@lidaye114/dsh-aoci"] } }
    ```
 2. 在 `<DSH_HOME>/profiles/desktop/cordis.patch.yml` 挂载主机行：
    ```yaml
    - insert:
        - id: aoci-host
-         name: '@l1daye/dsh-aoci'
+         name: '@lidaye114/dsh-aoci'
          config:
            projectsFile: 'C:/Users/you/.dsh/plugins-data/aoci/repos.json'
            exe: 'C:/Users/you/Tools/aoci/aoci.exe'
@@ -212,7 +212,7 @@ Invoke-RestMethod -Headers @{ Authorization = "Bearer $token" } `
 
 ```powershell
 node tests/stub.mjs        # stub 上下文冒烟：注册、热切换、真实 aoci 调用、路由
-node tests/full-suite.mjs  # 98 项检查：单元、schema、HTTP 鉴权/围栏/CAS、真实仓库、i18n、渲染冒烟
+node tests/full-suite.mjs  # 102 项检查：单元、schema、HTTP 鉴权/围栏/CAS、真实仓库、i18n、渲染冒烟
 ```
 
 `full-suite.mjs` 使用临时 `repos.json` 与临时 state 文件，不会碰你的真实开关状态。它默认在

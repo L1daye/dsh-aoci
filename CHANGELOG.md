@@ -3,6 +3,13 @@
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.4] — 2026-12-06
+
+### Changed
+
+- README now records DeepSeek Harness `0.2.2-rc.5` as tested and working.
+- Published package scope corrected to `@lidaye114/dsh-aoci`.
+
 ## [0.2.3] — 2026-12-06
 
 ### Fixed
