@@ -49,13 +49,33 @@ absolute path, or put `aoci` on `PATH`.
 
 ## Install
 
-### Option A — `install.ps1` (Windows, recommended)
+### Option A — npm package (recommended)
+
+```powershell
+dsh plugin --profile desktop add @lidaye114/dsh-aoci
+# restart DeepSeek Harness once: the bundle list is read at startup
+```
+
+`dsh plugin add` installs the npm package into the profile and selects its bundle. Because
+`projectsFile` and `exe` are machine-specific, the package leaves the host row to the profile;
+add this once to `<DSH_HOME>/profiles/desktop/cordis.patch.yml` if it is not already present:
+
+```yaml
+- insert:
+    - id: aoci-host
+      name: '@lidaye114/dsh-aoci'
+      config:
+        projectsFile: 'C:/Users/you/.dsh/plugins-data/aoci/repos.json'
+        exe: 'C:/Users/you/Tools/aoci/aoci.exe'
+```
+
+### Option B — `install.ps1` (Windows, local checkout)
 
 ```powershell
 git clone https://github.com/L1daye/dsh-aoci.git
 cd dsh-aoci
 pwsh -File .\install.ps1 -ProfileName desktop -ProjectsFile "$env:DSH_HOME\plugins-data\aoci\repos.json"
-# restart DeepSeek Harness once: the bundle list is read at startup
+# restart DeepSeek Harness once
 ```
 
 `install.ps1` links this folder into the profile's `node_modules`, adds `@lidaye114/dsh-aoci` to the profile
@@ -63,28 +83,9 @@ pwsh -File .\install.ps1 -ProfileName desktop -ProjectsFile "$env:DSH_HOME\plugi
 session-scoped `state.json` once when it is absent (no project is pre-bound). Use `-DryRun` to preview,
 `-Uninstall` to remove.
 
-### Option B — manual
-
-1. Link the package into the profile:
-   ```json
-   // <DSH_HOME>/profiles/desktop/package.json
-   "dependencies": { "@lidaye114/dsh-aoci": "link:C:/path/to/dsh-aoci" },
-   "dsh": { "profile": { "bundles": ["@lidaye114/dsh-aoci"] } }
-   ```
-2. Mount the host row in `<DSH_HOME>/profiles/desktop/cordis.patch.yml`:
-   ```yaml
-   - insert:
-       - id: aoci-host
-         name: '@lidaye114/dsh-aoci'
-         config:
-           projectsFile: 'C:/Users/you/.dsh/plugins-data/aoci/repos.json'
-           exe: 'C:/Users/you/Tools/aoci/aoci.exe'
-   ```
-3. Restart the Harness once.
-
 ## Quick Start
 
-> Complete the [Install](#install) section first. This path uses the `install.ps1` option and one local repository.
+> Complete the [Install](#install) section first. This example uses the npm package option and one local repository.
 
 1. Create `repos.json` (default `%USERPROFILE%\.dsh\plugins-data\aoci\repos.json`):
 
@@ -256,7 +257,7 @@ real switch state. It expects the `aoci` binary at `%USERPROFILE%\Tools\aoci\aoc
 ## 中文快速开始
 
 1. 安装 `aoci` 二进制并记下绝对路径（或在 PATH 里能直接运行 `aoci`）。
-2. `pwsh -File .\install.ps1 -ProfileName desktop -ProjectsFile "<DSH_HOME>\plugins-data\aoci\repos.json"`，然后重启一次 DeepSeek Harness。
+2. 按上方「方式 A」执行 `dsh plugin --profile desktop add @lidaye114/dsh-aoci`，在 `cordis.patch.yml` 添加上方 `aoci-host` 行，然后重启一次 DeepSeek Harness。
 3. 编辑 `repos.json` 加入仓库：`{ "root": "E:\\path\\to\\repo", "serverName": "aoci_demo", "primary": true }`。
 4. 会话里输入 `/aoci <仓库路径>`，或在 AOCI 面板里点开关；`aoci_projects` / `aoci_toggle` 也可直接调用。
 

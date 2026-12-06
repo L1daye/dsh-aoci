@@ -33,39 +33,38 @@
 
 ## 安装
 
-### 方式 A —— `install.ps1`（Windows，推荐）
+### 方式 A —— npm 包（推荐）
+
+```powershell
+dsh plugin --profile desktop add @lidaye114/dsh-aoci
+# 重启一次 DeepSeek Harness：bundle 列表在启动时读取
+```
+
+`dsh plugin add` 会把 npm 包安装进 profile 并选中它的 bundle。由于 `projectsFile` 和 `exe` 是机器相关配置，包本身把主机行留给 profile；如果 `<DSH_HOME>/profiles/desktop/cordis.patch.yml` 里还没有，加入一次：
+
+```yaml
+- insert:
+    - id: aoci-host
+      name: '@lidaye114/dsh-aoci'
+      config:
+        projectsFile: 'C:/Users/you/.dsh/plugins-data/aoci/repos.json'
+        exe: 'C:/Users/you/Tools/aoci/aoci.exe'
+```
+
+### 方式 B —— `install.ps1`（Windows，本地 checkout）
 
 ```powershell
 git clone https://github.com/L1daye/dsh-aoci.git
 cd dsh-aoci
 pwsh -File .\install.ps1 -ProfileName desktop -ProjectsFile "$env:DSH_HOME\plugins-data\aoci\repos.json"
-# 重启一次 DeepSeek Harness：bundle 列表在启动时读取
+# 重启一次 DeepSeek Harness
 ```
 
 `install.ps1` 会把本目录链接进 profile 的 `node_modules`，把 `@lidaye114/dsh-aoci` 加入 profile 的 `dependencies` 与 `dsh.profile.bundles`，移除旧的 `mcp-aoci-*` patch 行；首次运行时会初始化会话级 `state.json`（不预绑定任何项目）。支持 `-DryRun` 预览、`-Uninstall` 卸载。
 
-### 方式 B —— 手动
-
-1. 把包链接进 profile：
-   ```json
-   // <DSH_HOME>/profiles/desktop/package.json
-   "dependencies": { "@lidaye114/dsh-aoci": "link:C:/path/to/dsh-aoci" },
-   "dsh": { "profile": { "bundles": ["@lidaye114/dsh-aoci"] } }
-   ```
-2. 在 `<DSH_HOME>/profiles/desktop/cordis.patch.yml` 挂载主机行：
-   ```yaml
-   - insert:
-       - id: aoci-host
-         name: '@lidaye114/dsh-aoci'
-         config:
-           projectsFile: 'C:/Users/you/.dsh/plugins-data/aoci/repos.json'
-           exe: 'C:/Users/you/Tools/aoci/aoci.exe'
-   ```
-3. 重启 Harness 一次。
-
 ## 快速开始
 
-> 先完成上方「安装」。以下路径使用 `install.ps1` 方案和一个本地仓库。
+> 先完成上方「安装」。以下示例使用 npm 包方案和一个本地仓库。
 
 1. 创建 `repos.json`（默认 `%USERPROFILE%\.dsh\plugins-data\aoci\repos.json`）：
 
