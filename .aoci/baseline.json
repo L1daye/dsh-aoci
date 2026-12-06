@@ -1,7 +1,7 @@
 {
   "version": 1,
   "created_at": "2026-12-05T20:41:58Z",
-  "updated_at": "2026-12-06T16:39:34Z",
+  "updated_at": "2026-12-06T16:52:05Z",
   "files": {
     ".gitattributes": {
       "role": "index",
@@ -23,9 +23,9 @@
     },
     "CHANGELOG.md": {
       "role": "index",
-      "sha256": "1837dff135a36b46e39132b1ba80d90bcf501f6ad2e11b53d7960857dee0be50",
-      "size": 2865,
-      "normalized_sha256": "1837dff135a36b46e39132b1ba80d90bcf501f6ad2e11b53d7960857dee0be50"
+      "sha256": "14118a3b3ea871b9d5358fc9b43ddaebdd8549cfcec9e24c51a50982bd919e76",
+      "size": 3093,
+      "normalized_sha256": "14118a3b3ea871b9d5358fc9b43ddaebdd8549cfcec9e24c51a50982bd919e76"
     },
     "LICENSE": {
       "role": "index",
@@ -53,9 +53,9 @@
     },
     "aoci.code.txt": {
       "role": "index",
-      "sha256": "baca2bdb786553f7ab60cfd4b42566d8219b97e6105a4fd24e90c2d15d6d5142",
+      "sha256": "5073fb1ae590fe158bd92cd5c36f8e4ab9be5c3da2cf0dc9de41636e01c891ab",
       "size": 10122,
-      "normalized_sha256": "baca2bdb786553f7ab60cfd4b42566d8219b97e6105a4fd24e90c2d15d6d5142"
+      "normalized_sha256": "5073fb1ae590fe158bd92cd5c36f8e4ab9be5c3da2cf0dc9de41636e01c891ab"
     },
     "aoci.meta.txt": {
       "role": "index",
@@ -98,9 +98,9 @@
     },
     "dsh.plugin.json": {
       "role": "index",
-      "sha256": "2f3ac89da9dc9db5173635622e6fce0d01ba8d11c29dbd787502f7e956c87b8f",
+      "sha256": "cd286e5f4e05853a29acbd252647df12bcb8c0d86dea6644c09e57be9628aa8b",
       "size": 921,
-      "normalized_sha256": "2f3ac89da9dc9db5173635622e6fce0d01ba8d11c29dbd787502f7e956c87b8f"
+      "normalized_sha256": "cd286e5f4e05853a29acbd252647df12bcb8c0d86dea6644c09e57be9628aa8b"
     },
     "host/aoci-cli.js": {
       "role": "index",
@@ -224,9 +224,9 @@
     },
     "package.json": {
       "role": "index",
-      "sha256": "0aabbef702f0faa13eaf9aad0b51df1a6af08eb4f782bfcbdf5172398ab48604",
+      "sha256": "7580b44729ec0719c3ccfe510b3e52189b064a33cd4c645794e6aecdf7e74f04",
       "size": 2115,
-      "normalized_sha256": "0aabbef702f0faa13eaf9aad0b51df1a6af08eb4f782bfcbdf5172398ab48604"
+      "normalized_sha256": "7580b44729ec0719c3ccfe510b3e52189b064a33cd4c645794e6aecdf7e74f04"
     },
     "tests/full-suite.mjs": {
       "role": "observe",

@@ -3,6 +3,13 @@
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.6] — 2026-12-07
+
+### Changed
+
+- README installation now recommends the npm package via `dsh plugin add`, with `install.ps1` retained for local checkouts.
+- Requirements record DeepSeek Harness `0.2.2-rc.5` as tested.
+
 ## [0.2.5] — 2026-12-07
 
 ### Added
