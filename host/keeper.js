@@ -87,7 +87,7 @@ async function readIndexFact(root) {
 /**
  * Install the keeper on `ctx`.
  * @param {object} ctx - plugin context (needs `.on`).
- * @param {{enabled:boolean, binary:string|undefined, resolveTargets:(agent?:object)=>Array<{slug:string,root:string,name:string,primary?:boolean}>, refreshIntervalMs?:number, reminderCooldownMs?:number, minFindings?:number, timeoutMs?:number, extraArgs?:string[], receiptEnabled?:boolean}} opts
+ * @param {{enabled:boolean, binary:string|undefined, resolveTargets:(agent?:object)=>Array<{slug:string,root:string,name:string,primary?:boolean}>, refreshIntervalMs?:number, reminderCooldownMs?:number, minFindings?:number, timeoutMs?:number, extraArgs?:string[], receiptEnabled?:boolean, reanchorEnabled?:boolean, reanchorAuto?:boolean, reanchorManual?:boolean, reanchorReportOn?:'manual'|'always'|'off', reanchorCooldownMs?:number, reanchorMaxPerTurn?:number}} opts
  */
 export function installKeeper(ctx, opts) {
   if (!ctx || typeof ctx.on !== 'function') return
@@ -98,6 +98,12 @@ export function installKeeper(ctx, opts) {
     minFindings: Number.isFinite(opts.minFindings) ? opts.minFindings : 1,
     timeoutMs: Number.isFinite(opts.timeoutMs) ? opts.timeoutMs : 20000,
     extraArgs: Array.isArray(opts.extraArgs) ? opts.extraArgs : [],
+    reanchorEnabled: opts.reanchorEnabled !== false,
+    reanchorAuto: opts.reanchorAuto !== false,
+    reanchorManual: opts.reanchorManual !== false,
+    reanchorReportOn: ['manual', 'always', 'off'].includes(opts.reanchorReportOn) ? opts.reanchorReportOn : 'manual',
+    reanchorCooldownMs: Number.isFinite(opts.reanchorCooldownMs) ? Math.max(0, opts.reanchorCooldownMs) : 10000,
+    reanchorMaxPerTurn: Number.isFinite(opts.reanchorMaxPerTurn) ? Math.max(0, Math.trunc(opts.reanchorMaxPerTurn)) : 1,
   }
   const cache = new Map() // root -> { at, pending, summary }
   const lastReminder = new Map() // root -> { at, turn }
@@ -151,28 +157,84 @@ export function installKeeper(ctx, opts) {
     return { ...decision, messages: [noticeMessage(text, 'aoci-keeper', text.split('\n')[0]), ...messages] }
   })
 
-  // ---- compaction receipt (Part 2) ---------------------------------------------------------
+  // ---- compaction reanchor (Part 2) ---------------------------------------------------------
   if (opts.receiptEnabled === false) return
   const seenCompactions = new Set()
+  const lastReanchor = new Map() // session id -> { at, turn, count }
 
-  async function deliverReceipt(agent, targets) {
-    try {
-      const cwd = agent && agent.session && agent.session.header ? agent.session.header.cwd : undefined
-      const norm = (p) => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
-      const target = (cwd && targets.find((t) => norm(t.root) === norm(cwd)))
-        || targets.find((t) => t.primary)
-        || targets[0]
-      if (!target) return
+  function reanchorMessage(target, fact, { manual, report, compactionId }) {
+    const serverName = target.slug || target.name
+    const prefix = `mcp__${serverName}__`
+    const lines = [
+      '[AOCI REANCHOR]',
+      '上下文已压缩，本会话的 AOCI 认知需要重建。',
+      `- 项目: ${fact.name} (${fact.project || fact.name})`,
+      `- 索引: ${fact.indexPath}`,
+      `- 条目: ${fact.entries}  index_sha: ${fact.sha.slice(0, 12)}…`,
+      '',
+      '在继续任何业务操作前，必须按顺序执行：',
+      `1. 调用 ${prefix}aoci_rules；`,
+      `2. 调用 ${prefix}aoci_overview({ refresh_reasons: ["context_compaction"], refresh_event_id: "compaction:${compactionId}" })；`,
+      '3. 完整处理 next_cursor / host_delivery_confirmation / model_cognition_attestation，Challenge 通过前不要开始业务操作。',
+    ]
+    if (report) {
+      lines.push(
+        '',
+        '完成 Attestation 后，输出「AOCI 掌握度报告」：',
+        '- 项目：<name>',
+        '- 索引：<entry_count>/<source_count> entries，coverage <coverage_percent>%，S coverage <s_coverage>%，governance_aligned <true/false>',
+        '- 各项掌握度：按 AOCI 索引的目录/Tag 分组逐项列出 0-100%，每项附一句依据',
+        '- 整体 system-framework mastery：<system_mastery_percent>%',
+        '- 是否可接手开发：是/否（并列出阻塞项）',
+      )
+    } else {
+      lines.push('', '完成 Attestation 后继续原任务，不要额外输出掌握度报告。')
+    }
+    return noticeMessage(lines.join('\n'), 'aoci-reanchor', `AOCI reanchor · ${fact.name}`)
+  }
+
+  async function pickTarget(agent, targets) {
+    const cwd = agent && agent.session && agent.session.header ? agent.session.header.cwd : undefined
+    const norm = (p) => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+    const ordered = [...targets].sort((a, b) => {
+      const ac = cwd && norm(a.root) === norm(cwd) ? 0 : 1
+      const bc = cwd && norm(b.root) === norm(cwd) ? 0 : 1
+      if (ac !== bc) return ac - bc
+      return (a.primary ? 0 : 1) - (b.primary ? 0 : 1)
+    })
+    for (const target of ordered) {
       const fact = await readIndexFact(target.root)
-      if (!fact) return
-      const text = [
-        '[AOCI] 上下文已压缩，认知可能已丢失。',
-        `- 项目: ${fact.name}  条目: ${fact.entries}  index_sha: ${fact.sha.slice(0, 12)}…`,
-        `- 索引: ${fact.indexPath}`,
-        '- 接下来要动这个仓库前：先 aoci_rules + aoci_overview，再改代码；不要凭记忆。',
-      ].join('\n')
-      agent.inject(noticeMessage(text, 'aoci-receipt', `AOCI compaction receipt · ${fact.name}`))
-    } catch { /* receipt is best effort */ }
+      if (fact) return { target, fact }
+    }
+    return undefined
+  }
+
+  async function deliverReanchor(agent, targets, event) {
+    if (!config.reanchorEnabled) return
+    try {
+      const data = event && event.data && typeof event.data === 'object' ? event.data : {}
+      const manual = typeof data.sourceCommandId === 'string' || data.turn === null
+      if (manual ? !config.reanchorManual : !config.reanchorAuto) return
+      const sessionId = String((agent && agent.id) || (agent && agent.session && agent.session.id) || '__unknown__')
+      const now = Date.now()
+      const mark = lastReanchor.get(sessionId)
+      if (mark && now - mark.at < config.reanchorCooldownMs) return
+      if (config.reanchorMaxPerTurn > 0 && data.turn !== null && mark && mark.turn === data.turn && mark.count >= config.reanchorMaxPerTurn) return
+      const picked = await pickTarget(agent, targets)
+      if (!picked) return
+      lastReanchor.set(sessionId, {
+        at: now,
+        turn: data.turn ?? null,
+        count: (mark && mark.turn === (data.turn ?? null) ? mark.count : 0) + 1,
+      })
+      const report = config.reanchorReportOn === 'always' || (config.reanchorReportOn === 'manual' && manual)
+      const message = reanchorMessage(picked.target, picked.fact, { manual, report, compactionId: String(data.compactionId ?? '') })
+      if (manual) {
+        if (typeof agent.followup === 'function') agent.followup(message)
+        else if (typeof agent.inject === 'function') agent.inject(message)
+      } else if (typeof agent.steer === 'function') agent.steer(message)
+      else if (typeof agent.inject === 'function') agent.inject(message)
+    } catch { /* reanchor is best effort */ }
   }
 
   function registerReceiptBus(scope) {
@@ -188,11 +250,11 @@ export function installKeeper(ctx, opts) {
         const agents = scope.agents
         if (!agents || typeof agents.roots !== 'function') return
         const agent = agents.roots().find((a) => a && (a.session === session || (a.session && session && a.session.id === session.id)))
-        if (!agent || typeof agent.inject !== 'function') return
+        if (!agent || (typeof agent.followup !== 'function' && typeof agent.steer !== 'function' && typeof agent.inject !== 'function')) return
         let targets = []
         try { targets = opts.resolveTargets(agent) || [] } catch { targets = [] }
         if (targets.length === 0) return
-        void deliverReceipt(agent, targets)
+        void deliverReanchor(agent, targets, event)
       } catch { /* never break the session bus */ }
     })
   }

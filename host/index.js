@@ -138,6 +138,14 @@ function applyInner(ctx, raw, diag) {
       refreshIntervalMs: raw.keeper && Number.isFinite(raw.keeper.refreshIntervalMs) ? raw.keeper.refreshIntervalMs : 120000,
       reminderCooldownMs: raw.keeper && Number.isFinite(raw.keeper.reminderCooldownMs) ? raw.keeper.reminderCooldownMs : 600000,
       minFindings: raw.keeper && Number.isFinite(raw.keeper.minFindings) ? raw.keeper.minFindings : 1,
+      reanchor: {
+        enabled: !(raw.keeper && raw.keeper.reanchor && raw.keeper.reanchor.enabled === false),
+        auto: !(raw.keeper && raw.keeper.reanchor && raw.keeper.reanchor.auto === false),
+        manual: !(raw.keeper && raw.keeper.reanchor && raw.keeper.reanchor.manual === false),
+        reportOn: raw.keeper && raw.keeper.reanchor && ['manual', 'always', 'off'].includes(raw.keeper.reanchor.reportOn) ? raw.keeper.reanchor.reportOn : 'manual',
+        cooldownMs: raw.keeper && raw.keeper.reanchor && Number.isFinite(raw.keeper.reanchor.cooldownMs) ? Math.max(0, raw.keeper.reanchor.cooldownMs) : 10000,
+        maxPerTurn: raw.keeper && raw.keeper.reanchor && Number.isFinite(raw.keeper.reanchor.maxPerTurn) ? Math.max(0, Math.trunc(raw.keeper.reanchor.maxPerTurn)) : 1,
+      },
     },
   }
   // A bare `aoci` is resolved through PATH once; every child call reuses the absolute path.
@@ -677,6 +685,12 @@ function applyInner(ctx, raw, diag) {
     reminderCooldownMs: settings.keeper.reminderCooldownMs,
     minFindings: settings.keeper.minFindings,
     receiptEnabled: settings.keeper.receipt !== false,
+    reanchorEnabled: settings.keeper.reanchor.enabled,
+    reanchorAuto: settings.keeper.reanchor.auto,
+    reanchorManual: settings.keeper.reanchor.manual,
+    reanchorReportOn: settings.keeper.reanchor.reportOn,
+    reanchorCooldownMs: settings.keeper.reanchor.cooldownMs,
+    reanchorMaxPerTurn: settings.keeper.reanchor.maxPerTurn,
     resolveTargets: (agent) => {
       const roots = sessionProjects(agent && agent.id ? agent.id : GLOBAL_SESSION)
       return projects.repos.filter((r) => roots.has(r.root)).map((r) => ({ slug: r.serverName, root: r.root, name: path.basename(r.root), primary: r.primary }))

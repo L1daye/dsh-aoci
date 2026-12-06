@@ -179,6 +179,49 @@ check('assets: restore round-trips', restored.ok === true && fs.readFileSync(pat
 
 check('keeper: receipt disabled skips install', (() => { try { keeperMod.installKeeper({ on: () => {} }, { enabled: true, receiptEnabled: false, resolveTargets: () => [] }); return true } catch { return false } })())
 
+// ---- 3b. keeper reanchor (manual vs automatic compaction) -----------------------------------
+const reanchorEvents = []
+const keeperAgent = {
+  id: 'keeper-session',
+  session: { id: 'keeper-session', header: { cwd: tmpRepo } },
+  inject: (message) => reanchorEvents.push({ kind: 'inject', text: message.content[0].text }),
+  steer: (message) => reanchorEvents.push({ kind: 'steer', text: message.content[0].text }),
+  followup: (message) => reanchorEvents.push({ kind: 'followup', text: message.content[0].text }),
+}
+let sessionEventHandler = null
+const keeperScope = {
+  on: (event, fn) => { if (event === 'session/event') sessionEventHandler = fn; return () => {} },
+  agents: { roots: () => [keeperAgent] },
+}
+const keeperCtx = {
+  on: () => () => {},
+  inject: (deps, cb) => { if (deps.includes('agents')) cb(keeperScope) },
+}
+keeperMod.installKeeper(keeperCtx, {
+  enabled: true,
+  binary: EXE,
+  receiptEnabled: true,
+  reanchorEnabled: true,
+  reanchorAuto: true,
+  reanchorManual: true,
+  reanchorReportOn: 'manual',
+  reanchorCooldownMs: 0,
+  reanchorMaxPerTurn: 1,
+  resolveTargets: () => [{ slug: 'aoci_tmp', root: tmpRepo, name: 'tmp-repo', primary: true }],
+})
+const flushReanchor = () => new Promise((resolve) => setTimeout(resolve, 10))
+sessionEventHandler(keeperAgent.session, { type: 'compaction/end', data: { compactionId: 'manual-1', sourceCommandId: 'command-1', turn: null } })
+await flushReanchor()
+check('keeper reanchor: manual compaction wakes with followup', reanchorEvents.length === 1 && reanchorEvents[0].kind === 'followup' && reanchorEvents[0].text.includes('aoci_overview') && reanchorEvents[0].text.includes('refresh_reasons') && reanchorEvents[0].text.includes('AOCI 掌握度报告'))
+reanchorEvents.length = 0
+sessionEventHandler(keeperAgent.session, { type: 'compaction/end', data: { compactionId: 'auto-1', turn: 1 } })
+await flushReanchor()
+check('keeper reanchor: automatic compaction steers without report', reanchorEvents.length === 1 && reanchorEvents[0].kind === 'steer' && reanchorEvents[0].text.includes('aoci_overview') && !reanchorEvents[0].text.includes('AOCI 掌握度报告'))
+reanchorEvents.length = 0
+sessionEventHandler(keeperAgent.session, { type: 'compaction/end', data: { compactionId: 'manual-1', sourceCommandId: 'command-1', turn: null } })
+await flushReanchor()
+check('keeper reanchor: dedupes compactionId', reanchorEvents.length === 0)
+
 // ---- 4. HTTP routes -----------------------------------------------------------------------
 function callRouteOn(map, routePath, { method = 'GET', url, headers = {}, body } = {}) {
   return new Promise(async (resolve) => {

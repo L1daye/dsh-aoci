@@ -3,6 +3,16 @@
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.5] — 2026-12-07
+
+### Added
+
+- Post-compaction AOCI reanchor: automatic compaction silently steers the Agent through `aoci_rules` and `aoci_overview` with a `context_compaction` refresh; manual `/compact` wakes the Agent and prints a mastery report.
+
+### Changed
+
+- README documents the `keeper.reanchor` settings.
+
 ## [0.2.4] — 2026-12-06
 
 ### Changed

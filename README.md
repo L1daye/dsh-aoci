@@ -188,6 +188,12 @@ The response is JSON; the project bound to that Session has `"enabled": true`, w
 | `keeper.refreshIntervalMs` | `120000` | Drift-check cache age |
 | `keeper.reminderCooldownMs` | `600000` | Minimum gap between drift notices |
 | `keeper.minFindings` | `1` | Skip notices below this finding count |
+| `keeper.reanchor.enabled` | `true` | Enable post-compaction AOCI reanchor |
+| `keeper.reanchor.auto` | `true` | Reanchor after automatic compaction |
+| `keeper.reanchor.manual` | `true` | Reanchor after manual `/compact` |
+| `keeper.reanchor.reportOn` | `manual` | When to output the mastery report: `manual`, `always`, or `off` |
+| `keeper.reanchor.cooldownMs` | `10000` | Minimum gap between reanchors per Session |
+| `keeper.reanchor.maxPerTurn` | `1` | Maximum reanchors per turn; `0` means unlimited |
 
 ## Host tools
 
@@ -233,7 +239,7 @@ Requests with a non-loopback `Host` or `Origin` are rejected.
 
 ```powershell
 node tests/stub.mjs        # stub-context smoke: registration, hot switch, real aoci call, routes
-node tests/full-suite.mjs  # 102 checks: units, schemas, HTTP auth/fence/CAS, real repos, i18n, render smoke
+node tests/full-suite.mjs  # 105 checks: units, schemas, HTTP auth/fence/CAS, real repos, i18n, render smoke
 ```
 
 `full-suite.mjs` uses a temporary `repos.json` and a temporary state file, so it never touches your

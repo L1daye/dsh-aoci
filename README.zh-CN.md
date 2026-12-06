@@ -168,6 +168,12 @@ Invoke-RestMethod -Headers @{ Authorization = "Bearer $token" } `
 | `keeper.refreshIntervalMs` | `120000` | 漂移检查缓存时长 |
 | `keeper.reminderCooldownMs` | `600000` | 两次漂移提醒的最小间隔 |
 | `keeper.minFindings` | `1` | 低于该 finding 数不提醒 |
+| `keeper.reanchor.enabled` | `true` | 启用压缩后的 AOCI reanchor |
+| `keeper.reanchor.auto` | `true` | 自动压缩后执行 reanchor |
+| `keeper.reanchor.manual` | `true` | 手动 `/compact` 后执行 reanchor |
+| `keeper.reanchor.reportOn` | `manual` | 何时输出掌握度报告：`manual`、`always` 或 `off` |
+| `keeper.reanchor.cooldownMs` | `10000` | 同一 Session 两次 reanchor 的最小间隔 |
+| `keeper.reanchor.maxPerTurn` | `1` | 每轮最多 reanchor 次数；`0` 表示不限 |
 
 ## 主机工具
 
@@ -212,7 +218,7 @@ Invoke-RestMethod -Headers @{ Authorization = "Bearer $token" } `
 
 ```powershell
 node tests/stub.mjs        # stub 上下文冒烟：注册、热切换、真实 aoci 调用、路由
-node tests/full-suite.mjs  # 102 项检查：单元、schema、HTTP 鉴权/围栏/CAS、真实仓库、i18n、渲染冒烟
+node tests/full-suite.mjs  # 105 项检查：单元、schema、HTTP 鉴权/围栏/CAS、真实仓库、i18n、渲染冒烟
 ```
 
 `full-suite.mjs` 使用临时 `repos.json` 与临时 state 文件，不会碰你的真实开关状态。它默认在
