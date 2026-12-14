@@ -248,8 +248,10 @@ export function installKeeper(ctx, opts) {
         seenCompactions.add(id)
         if (seenCompactions.size > 200) seenCompactions.clear()
         const agents = scope.agents
-        if (!agents || typeof agents.roots !== 'function') return
-        const agent = agents.roots().find((a) => a && (a.session === session || (a.session && session && a.session.id === session.id)))
+        if (!agents) return
+        const roots = typeof agents.list === 'function' ? agents.list() : (typeof agents.roots === 'function' ? agents.roots() : null)
+        if (!roots) return
+        const agent = roots.find((a) => a && (a.session === session || (a.session && session && a.session.id === session.id)))
         if (!agent || (typeof agent.followup !== 'function' && typeof agent.steer !== 'function' && typeof agent.inject !== 'function')) return
         let targets = []
         try { targets = opts.resolveTargets(agent) || [] } catch { targets = [] }

@@ -18,16 +18,18 @@
 - **增量刷新** —— `aoci_refresh` 把自基线以来的 `git diff` 变成针对性维护指令（只处理受影响文件，不整库重建）。
 - **工作区发现与一键接入** —— `aoci_discover` 发现带 `aoci.txt` 的仓库；`aoci_init` 执行 init/scan、注册并热上板。
 - **漂移 keeper** —— 索引未对齐时，每轮给一条带 findings 计数的提醒。
-- **压缩回执** —— 上下文压缩后，注入约 200 token 的回执：项目、条目数、index sha、索引路径，并提示模型动这个仓库前先重读 `aoci_rules` + `aoci_overview`。
+- **压缩重锚** —— 自动压缩后静默把 Agent 引导到 `aoci_rules` + `aoci_overview`（`refresh_reasons: ["context_compaction"]`）；手动 `/compact` 会唤醒 Agent 并输出分项掌握度报告。
 - **安全默认值** —— 每进程 Bearer token、回环 Host/Origin 围栏、净化后的子进程环境、二进制 sha256 / 最低版本校验、`readOnly` 模式。
 
 ## 环境要求
 
 | 组件 | 版本 |
 | --- | --- |
-| DeepSeek Harness（桌面版） | `0.2.2-rc.1` 或更新（实测 `0.2.2-rc.5` 可正常使用） |
+| DeepSeek Harness（桌面版） | `0.2.2-rc.1` 或更新（实测 `0.2.2-rc.5` 与 `0.3.0-rc.2` 可正常使用） |
 | Node.js | 20+ |
 | `aoci` CLI | `0.1.0-rc21`+（实测 `0.2.0-rc3`） |
+
+在 DSH `0.3.0`+ 中，每个项目的 MCP 工具通过被 include 的 `AgentToolRegistry`（`ctx.tools.include` + `set(agent, names)`）按 Agent 分别提供；DSH `0.2.x` 保留旧的 `register(tool, { when })` 门控，因此两代宿主都能保持逐会话隔离。
 
 插件**不捆绑** `aoci` 二进制。请从官方 [aoci-spec/aoci-code releases](https://github.com/aoci-spec/aoci-code/releases) 获取，放在稳定的绝对路径，或让 `aoci` 在 `PATH` 里可直接运行。
 
@@ -217,7 +219,7 @@ Invoke-RestMethod -Headers @{ Authorization = "Bearer $token" } `
 
 ```powershell
 node tests/stub.mjs        # stub 上下文冒烟：注册、热切换、真实 aoci 调用、路由
-node tests/full-suite.mjs  # 105 项检查：单元、schema、HTTP 鉴权/围栏/CAS、真实仓库、i18n、渲染冒烟
+node tests/full-suite.mjs  # 111 项检查：单元、schema、HTTP 鉴权/围栏/CAS、AgentToolRegistry、真实仓库、i18n、渲染冒烟
 ```
 
 `full-suite.mjs` 使用临时 `repos.json` 与临时 state 文件，不会碰你的真实开关状态。它默认在

@@ -29,9 +29,9 @@ direction needs a Harness restart.
 - **Workspace discovery & one-shot onboarding** — `aoci_discover` finds repos with `aoci.txt`;
   `aoci_init` runs init/scan, registers the repo, and switches it on live.
 - **Drift keeper** — one notice per turn while an index is unaligned, with finding counts.
-- **Compaction receipt** — after a context compaction, a ~200-token receipt names the project,
-  entry count, index sha and path, and tells the model to re-read `aoci_rules` + `aoci_overview`
-  before touching that repository.
+- **Compaction reanchor** — after an automatic compaction the Agent is silently steered through
+  `aoci_rules` and `aoci_overview` with `refresh_reasons: ["context_compaction"]`; after a manual
+  `/compact` it wakes the Agent and prints a per-area mastery report.
 - **Security-minded defaults** — per-process Bearer token, loopback Host/Origin fence, sanitized
   child environment, binary sha256 / minimum-version verification, and a `readOnly` mode.
 
@@ -39,9 +39,13 @@ direction needs a Harness restart.
 
 | Component | Version |
 | --- | --- |
-| DeepSeek Harness (desktop) | `0.2.2-rc.1` or newer (tested with `0.2.2-rc.5`) |
+| DeepSeek Harness (desktop) | `0.2.2-rc.1` or newer (tested with `0.2.2-rc.5` and `0.3.0-rc.2`) |
 | Node.js | 20+ |
 | `aoci` CLI | `0.1.0-rc21`+ (tested with `0.2.0-rc3`) |
+
+On DSH `0.3.0`+ each project's MCP tools are offered per Agent through an included
+`AgentToolRegistry` (`ctx.tools.include` + `set(agent, names)`). DSH `0.2.x` keeps the legacy
+`register(tool, { when })` gate, so per-Session isolation works on both generations.
 
 The plugin does **not** bundle the `aoci` binary. Install it from the official
 [aoci-spec/aoci-code releases](https://github.com/aoci-spec/aoci-code/releases) and keep it at a stable
@@ -240,7 +244,7 @@ Requests with a non-loopback `Host` or `Origin` are rejected.
 
 ```powershell
 node tests/stub.mjs        # stub-context smoke: registration, hot switch, real aoci call, routes
-node tests/full-suite.mjs  # 105 checks: units, schemas, HTTP auth/fence/CAS, real repos, i18n, render smoke
+node tests/full-suite.mjs  # 111 checks: units, schemas, HTTP auth/fence/CAS, per-Agent registry, real repos, i18n, render smoke
 ```
 
 `full-suite.mjs` uses a temporary `repos.json` and a temporary state file, so it never touches your

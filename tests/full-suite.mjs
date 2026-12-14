@@ -59,18 +59,25 @@ const commands = []
 const sections = []
 const preSteps = []
 const cleanups = []
+const includedRegistries = []
 const fakeWeb = { webServer: { register: ({ path: p, handler }) => { routes.set(p, handler); return () => routes.delete(p) } }, effect: (fn) => { const c = fn(); if (typeof c === 'function') cleanups.push(c) } }
+const fakeAgents = []
+const fakeAgentsService = { list: () => fakeAgents, get: (id) => fakeAgents.find((a) => a.id === id), roots: () => fakeAgents, on: () => () => {} }
 const ctx = {
-  tools: { register: (d) => { tools.set(d.name, d); return () => tools.delete(d.name) } },
+  tools: {
+    register: (d) => { tools.set(d.name, d); return () => tools.delete(d.name) },
+    include: (registry) => { includedRegistries.push(registry); return () => {} },
+  },
+  agents: fakeAgentsService,
   effect: (fn) => { const c = fn(); if (typeof c === 'function') cleanups.push(c) },
   inject: (deps, cb) => {
     if (!Array.isArray(deps)) return
     if (deps.includes('webServer')) cb(fakeWeb)
     else if (deps.includes('commands')) cb({ commands: { register: (spec) => commands.push(spec) } })
-    else if (deps.includes('agents')) cb({ agents: { roots: () => [] }, on: () => {} })
+    else if (deps.includes('agents')) cb({ agents: fakeAgentsService, on: () => () => {} })
     else if (deps.includes('systemPrompt')) cb({ systemPrompt: { section: (o) => sections.push(o) } })
   },
-  on: (event, fn) => { if (event === 'agent/pre-step') preSteps.push(fn) },
+  on: (event, fn) => { if (event === 'agent/pre-step') preSteps.push(fn); return () => {} },
   logger: { warn: () => {}, info: () => {} },
 }
 apply(ctx, { projectsFile: tmpReposFile, exe: EXE, defaultEnabled: false, promptSection: true })
@@ -191,7 +198,7 @@ const keeperAgent = {
 let sessionEventHandler = null
 const keeperScope = {
   on: (event, fn) => { if (event === 'session/event') sessionEventHandler = fn; return () => {} },
-  agents: { roots: () => [keeperAgent] },
+  agents: { list: () => [keeperAgent] },
 }
 const keeperCtx = {
   on: () => () => {},
@@ -255,11 +262,23 @@ const toggleBad = await callRoute('/aoci/api/toggle', { method: 'POST', url: '/a
 check('route: toggle without project is 400', toggleBad.status === 400)
 const toggleUnknown = await callRoute('/aoci/api/toggle', { method: 'POST', url: '/aoci/api/toggle', headers: AUTH, body: { project: 'nope', on: true } })
 check('route: toggle unknown project is 400', toggleUnknown.status === 400)
+const agentOne = { id: 'session-one', session: { id: 'session-one', header: { cwd: tmpRepo } } }
+const agentTwo = { id: 'session-two', session: { id: 'session-two', header: { cwd: path.join(tmpRoot, 'other') } } }
+fakeAgents.push(agentOne, agentTwo)
+await callRoute('/aoci/api/toggle', { method: 'POST', url: '/aoci/api/toggle', headers: AUTH, body: { project: 'aoci_tmp', on: true, sessionId: 'session-one' } })
 const tempOn = await callRoute('/aoci/api/toggle', { method: 'POST', url: '/aoci/api/toggle', headers: AUTH, body: { project: 'aoci_tmp', on: true } })
+await new Promise((r) => setTimeout(r, 500))
 check('route: toggle on temp project returns enabled + tools', tempOn.status === 200 && tempOn.json.projects.find((p) => p.serverName === 'aoci_tmp').enabled === true)
-const tempTools = [...tools.keys()].filter((n) => n.startsWith('mcp__aoci_tmp__'))
+const registry = includedRegistries[0]
+check('registry: AgentToolRegistry included', registry && typeof registry.set === 'function')
+const agentOneTools = registry ? registry.getAll(agentOne).filter((d) => d.name.startsWith('mcp__aoci_tmp__')) : []
+const agentTwoTools = registry ? registry.getAll(agentTwo).filter((d) => d.name.startsWith('mcp__aoci_tmp__')) : []
+check('registry: bound session sees 9 temp tools', agentOneTools.length === 9, 'agents=' + fakeAgents.map((a) => a.id).join(',') + ' all=' + (registry ? registry.getAll().length : -1) + ' one=' + agentOneTools.length)
+check('registry: unbound session sees no temp tools', agentTwoTools.length === 0, agentTwoTools.map((d) => d.name).join(','))
+const tempTools = (registry ? registry.getAll() : []).filter((d) => d.name.startsWith('mcp__aoci_tmp__'))
 check('route: toggled temp project registers 9 tools', tempTools.length === 9, tempTools.join(','))
 await callRoute('/aoci/api/toggle', { method: 'POST', url: '/aoci/api/toggle', headers: AUTH, body: { project: 'aoci_tmp', on: false } })
+await callRoute('/aoci/api/toggle', { method: 'POST', url: '/aoci/api/toggle', headers: AUTH, body: { project: 'aoci_tmp', on: false, sessionId: 'session-one' } })
 const stateS1 = await callRoute('/aoci/api/state', { url: '/aoci/api/state?sessionId=session-one', headers: AUTH })
 check('route: state filters by session', stateS1.status === 200 && stateS1.json.projects.every((p) => p.enabled === false))
 const sessionOn = await callRoute('/aoci/api/toggle', { method: 'POST', url: '/aoci/api/toggle', headers: AUTH, body: { project: 'aoci_tmp', on: true, sessionId: 'session-one' } })
@@ -336,15 +355,18 @@ check('i18n: every t(...) key defined', undefinedKeys.length === 0, undefinedKey
 
 // ---- 8. real-repo integration --------------------------------------------------------------
 for (const repo of real.repos) {
-  const on = await tools.get('aoci_toggle').execute({ project: repo.serverName, on: true })
-  const count = [...tools.keys()].filter((n) => n.startsWith(`mcp__${repo.serverName}__`)).length
+  const integrationAgent = { id: `integration-${repo.serverName}`, session: { id: `integration-${repo.serverName}`, header: { cwd: repo.root } } }
+  fakeAgents.push(integrationAgent)
+  const on = await tools.get('aoci_toggle').execute({ project: repo.serverName, on: true }, { agent: integrationAgent })
+  await new Promise((r) => setTimeout(r, 500))
+  const count = (registry ? registry.getAll(integrationAgent) : []).filter((d) => d.name.startsWith(`mcp__${repo.serverName}__`)).length
   check(`integration: ${repo.serverName} on registers 9 tools`, count === 9 && on.projects.find((p) => p.serverName === repo.serverName).enabled === true)
-  const headerTool = tools.get(`mcp__${repo.serverName}__aoci_header`)
-  const header = await headerTool.execute({})
+  const headerTool = registry ? registry.get(`mcp__${repo.serverName}__aoci_header`, integrationAgent) : undefined
+  const header = headerTool ? await headerTool.execute({}) : { ok: false, content: [] }
   const text = (header.content || []).map((b) => b.text || '').join('')
   check(`integration: ${repo.serverName} aoci_header responds`, header.ok === true && text.length > 0)
-  await tools.get('aoci_toggle').execute({ project: repo.serverName, on: false })
-  check(`integration: ${repo.serverName} off disposes tools`, [...tools.keys()].filter((n) => n.startsWith(`mcp__${repo.serverName}__`)).length === 0)
+  await tools.get('aoci_toggle').execute({ project: repo.serverName, on: false }, { agent: integrationAgent })
+  check(`integration: ${repo.serverName} off disposes tools`, !registry || registry.getAll(integrationAgent).filter((d) => d.name.startsWith(`mcp__${repo.serverName}__`)).length === 0)
 }
 
 // ---- 9. client render smoke (fake React) ---------------------------------------------------

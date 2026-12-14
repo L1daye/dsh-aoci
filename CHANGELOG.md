@@ -3,6 +3,18 @@
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/),
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.2.7] — 2026-12-15
+
+### Fixed
+
+- DeepSeek Harness `0.3.0` compatibility: per-project MCP tools are now offered per Agent through an included `AgentToolRegistry` (`ctx.tools.include` + `set(agent, names)`), restoring per-Session tool isolation. DSH `0.2.x` keeps the legacy `register(tool, { when })` gate.
+- Compaction reanchor on DSH `0.3.0`: resolve the Agent through `ctx.agents.list()` (falling back to `roots()` on older hosts), so the `[AOCI REANCHOR]` message is delivered again.
+
+### Changed
+
+- `applied.json` diagnostics record the `0.2.7` version.
+- README records DeepSeek Harness `0.3.0-rc.2` as tested and documents the two registry paths.
+
 ## [0.2.6] — 2026-12-07
 
 ### Changed

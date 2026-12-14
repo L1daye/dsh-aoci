@@ -42,6 +42,40 @@ const DEFAULT_EXE = 'aoci'
 const WRITE_TOOLS = new Set(['aoci_maintain', 'aoci_update_entry', 'aoci_remove_entry'])
 
 const readJsonFile = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) } catch { return fallback } }
+
+/**
+ * Local AgentToolRegistry-compatible registry (register/include/get/getAll/set).
+ * DSH 0.3.0+ includes it via ctx.tools.include(); profiles resolve no @deepseek-ai/* packages directly.
+ */
+function makeAgentToolRegistry() {
+  const entries = new Map()
+  const added = new WeakMap()
+  const registry = {
+    register(tool) {
+      if (!tool || typeof tool.name !== 'string' || tool.name === '') throw new Error('tool definition needs a name')
+      if (entries.has(tool.name)) throw new Error(`tool "${tool.name}" is already registered`)
+      entries.set(tool.name, tool)
+      return () => { if (entries.get(tool.name) === tool) entries.delete(tool.name) }
+    },
+    include() { return () => {} },
+    get(name, scope) {
+      if (scope !== undefined && added.get(scope)?.has(name) !== true) return undefined
+      return entries.get(name)
+    },
+    getAll(scope) {
+      const all = [...entries.values()]
+      if (scope === undefined) return all
+      const names = added.get(scope)
+      return names === undefined ? [] : all.filter((tool) => names.has(tool.name))
+    },
+    set(agent, names) {
+      const unknown = names.filter((name) => !entries.has(name))
+      if (unknown.length > 0) throw new Error(`cannot add unregistered tool(s) ${unknown.map((name) => `"${name}"`).join(', ')} to an Agent`)
+      added.set(agent, new Set(names))
+    },
+  }
+  return registry
+}
 const writeJsonFile = (file, value) => {
   fs.mkdirSync(path.dirname(file), { recursive: true })
   fs.writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
@@ -111,7 +145,7 @@ export const inject = ['tools']
 export function apply(ctx, config) {
   const raw = config || {}
   const diag = (name, value) => { try { writeJsonFile(path.join(INSTALL_ROOT, name), value) } catch { /* ignore */ } }
-  diag('applied.json', { at: new Date().toISOString(), version: '0.2.2', config: raw })
+  diag('applied.json', { at: new Date().toISOString(), version: '0.2.7', config: raw })
   try {
     return applyInner(ctx, raw, diag)
   } catch (error) {
@@ -156,6 +190,56 @@ function applyInner(ctx, raw, diag) {
   const state = normalizeBindingState(readJsonFile(STATE_FILE, {}))
   const runtime = new Map() // root -> { client, tools, disposers, visible, total, lastError, serverVersion, busy }
   const liveSessions = new Set([GLOBAL_SESSION])
+  // DSH 0.3.0+ routes tool visibility through an included AgentToolRegistry; 0.2.x keeps the
+  // removed `register(tool, { when })` gate instead, so both host generations stay supported.
+  const supportsScopedRegistry = Boolean(ctx.tools && typeof ctx.tools.include === 'function')
+  const toolRegistry = makeAgentToolRegistry()
+  if (supportsScopedRegistry) {
+    try {
+      ctx.tools.include(toolRegistry)
+    } catch (error) {
+      console.error(`[dsh-aoci] cannot include AgentToolRegistry: ${String(error?.message || error)}`)
+    }
+  }
+
+  let agentsRef = null
+  const captureAgents = (scope) => {
+    if (scope && !agentsRef) agentsRef = scope.agents || null
+  }
+  const liveAgents = () => {
+    const agents = agentsRef || ctx.agents || null
+    try {
+      if (agents && typeof agents.list === 'function') return agents.list()
+      if (agents && typeof agents.roots === 'function') return agents.roots()
+    } catch { /* no agents service */ }
+    return []
+  }
+  const boundNamesFor = (sessionId) => {
+    const names = []
+    for (const repo of projects.repos) {
+      if (!sessionBound(sessionId, repo.root)) continue
+      const slot = runtime.get(repo.root)
+      if (!slot || !slot.client) continue
+      for (const name of slot.globalNames || []) names.push(name)
+    }
+    return names
+  }
+
+  const refreshToolVisibility = () => {
+    if (!supportsScopedRegistry) return
+    const agents = liveAgents()
+    if (agents.length === 0) return
+    const known = new Set(toolRegistry.getAll().map((tool) => tool.name))
+    for (const agent of agents) {
+      const sessionId = agent && typeof agent.id === 'string' ? agent.id : undefined
+      if (!sessionId) continue
+      try {
+        toolRegistry.set(agent, boundNamesFor(sessionId).filter((name) => known.has(name)))
+      } catch (error) {
+        console.error(`[dsh-aoci] cannot set Agent tool visibility: ${String(error?.message || error)}`)
+      }
+    }
+  }
 
   const sessionProjects = (sessionId) => new Set(projectsOfSession(state, sessionId))
   const sessionBound = (sessionId, root) => isSessionBound(state, sessionId, root)
@@ -196,7 +280,7 @@ function applyInner(ctx, raw, diag) {
   const entryFor = (root) => {
     let slot = runtime.get(root)
     if (!slot) {
-      slot = { client: null, tools: [], disposers: new Map(), visible: 0, total: 0, lastError: null, serverVersion: null, busy: false }
+      slot = { client: null, tools: [], disposers: new Map(), visible: 0, total: 0, globalNames: [], lastError: null, serverVersion: null, busy: false }
       runtime.set(root, slot)
     }
     return slot
@@ -206,6 +290,7 @@ function applyInner(ctx, raw, diag) {
     for (const dispose of slot.disposers.values()) { try { dispose?.() } catch { /* keep going */ } }
     slot.disposers.clear()
     slot.visible = 0
+    refreshToolVisibility()
   }
 
   const toolDefinition = (repo, tool) => {
@@ -253,18 +338,26 @@ function applyInner(ctx, raw, diag) {
 
   const registerAll = (repo, slot) => {
     let visible = 0
+    const registered = []
     for (const tool of slot.tools) {
       try {
-        slot.disposers.set(tool.name, ctx.tools.register(toolDefinition(repo, tool), {
-          when: ({ agent }) => Boolean(agent && agent.id && sessionBound(agent.id, repo.root)),
-        }))
+        const definition = toolDefinition(repo, tool)
+        const dispose = supportsScopedRegistry
+          ? toolRegistry.register(definition)
+          : ctx.tools.register(definition, {
+            when: ({ agent }) => Boolean(agent && agent.id && sessionBound(agent.id, repo.root)),
+          })
+        slot.disposers.set(tool.name, dispose)
+        registered.push(`mcp__${repo.serverName}__${tool.name}`)
         visible += 1
       } catch (error) {
         console.error(`[dsh-aoci] cannot register mcp__${repo.serverName}__${tool.name}: ${String(error?.message || error)}`)
       }
     }
+    slot.globalNames = registered
     slot.visible = visible
     slot.total = slot.tools.length
+    refreshToolVisibility()
   }
 
   const enableProject = async (repo) => {
@@ -324,9 +417,14 @@ function applyInner(ctx, raw, diag) {
     console.error(`[dsh-aoci] ${repo.serverName} off: ${repo.root}`)
   }
 
-  const findProject = (rootOrName) => projects.repos.find((r) => r.root === rootOrName)
-    || projects.repos.find((r) => r.serverName === rootOrName)
-    || projects.repos.find((r) => path.basename(r.root).toLowerCase() === String(rootOrName).toLowerCase())
+  const findProject = (rootOrName) => {
+    if (typeof rootOrName !== 'string' || rootOrName.trim() === '') return undefined
+    const raw = rootOrName.trim()
+    return projects.repos.find((r) => r.root === raw)
+      || projects.repos.find((r) => r.serverName === raw)
+      || projects.repos.find((r) => path.basename(r.root).toLowerCase() === raw.toLowerCase())
+      || projects.repos.find((r) => r.root === path.resolve(raw))
+  }
 
   const stateReport = async (sessionId = GLOBAL_SESSION) => {
     const bin = await getBinary()
@@ -362,8 +460,10 @@ function applyInner(ctx, raw, diag) {
     if (!repo) throw new Error(`unknown project: ${rootOrName}`)
     const active = sessionId || GLOBAL_SESSION
     persistBinding(active, repo.root, enabled)
-    if (enabled) await enableProject(repo)
-    else if (liveBoundSessionsOf(repo.root) === 0) disableProject(repo)
+    if (enabled) {
+      await enableProject(repo)
+    } else if (liveBoundSessionsOf(repo.root) === 0) disableProject(repo)
+    refreshToolVisibility()
     return stateReport(active)
   }
 
@@ -384,6 +484,16 @@ function applyInner(ctx, raw, diag) {
       const repo = projects.repos.find((r) => r.root === root)
       if (repo) enableProject(repo).catch(() => {})
     }
+    const names = boundNamesFor(sessionId)
+    if (supportsScopedRegistry) {
+      try {
+        const known = new Set(toolRegistry.getAll().map((tool) => tool.name))
+        toolRegistry.set(agent, names.filter((name) => known.has(name)))
+      } catch (error) {
+        console.error(`[dsh-aoci] cannot set Agent tool visibility: ${String(error?.message || error)}`)
+      }
+    }
+    refreshToolVisibility()
   }
 
   /** Drop one Session from the live set; stop any project no remaining live Session uses. */
@@ -392,6 +502,7 @@ function applyInner(ctx, raw, diag) {
     if (!sessionId) return
     liveSessions.delete(sessionId)
     for (const repo of projects.repos) if (liveBoundSessionsOf(repo.root) === 0) disableProject(repo)
+    refreshToolVisibility()
   }
 
   // ---- host tools -------------------------------------------------------------------------
@@ -428,6 +539,7 @@ function applyInner(ctx, raw, diag) {
     const sessionId = opts.sessionId || GLOBAL_SESSION
     persistBinding(sessionId, repo.root, true)
     const slot = await enableProject(repo)
+    refreshToolVisibility()
     steps.push({ step: 'enable', ok: Boolean(slot.client), detail: slot.client ? `${slot.visible}/${slot.total} tools` : (slot.lastError || '') })
     const tools = slot.client ? slot.tools.map((t) => t.name) : []
     const header = await readProject(path.join(root, 'aoci.txt')).catch(() => null)
@@ -665,7 +777,11 @@ function applyInner(ctx, raw, diag) {
     try {
       if (typeof ctx.inject === 'function') {
         ctx.inject(['agents'], (scope) => {
-          try { if (scope.agents && typeof scope.agents.list === 'function') for (const agent of scope.agents.list()) syncLiveSession(agent) } catch { /* no agents service */ }
+          captureAgents(scope)
+          try {
+            if (scope.agents && typeof scope.agents.list === 'function') for (const agent of scope.agents.list()) syncLiveSession(agent)
+            refreshToolVisibility()
+          } catch { /* no agents service */ }
         })
       } else if (ctx.agents && typeof ctx.agents.list === 'function') {
         for (const agent of ctx.agents.list()) syncLiveSession(agent)
@@ -792,5 +908,3 @@ function applyInner(ctx, raw, diag) {
 
 // Re-export installHint so packaging/tests can surface the same guidance the plugin logs.
 export { installHint }
-
-
